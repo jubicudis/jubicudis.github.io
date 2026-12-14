@@ -285,7 +285,7 @@ test('real media failure permits only visitor-authorized replay of the approved 
   assert.equal(state.speechStatus,'speaking');
 });
 
-test('failed optional iPhone name inference does not invalidate observed recorded Heart playback',()=>{
+test('name inference failure preserves the observed audio but cannot complete the named journey',()=>{
   let state=step(finishQuestion(),'GIVE_NAME',{name:'Morgan'});
   const token=state.speechToken;
   state=step(state,'SPEECH_STARTED',{token});
@@ -299,10 +299,13 @@ test('failed optional iPhone name inference does not invalidate observed recorde
   assert.equal(state.nameAudioCompleted,false);
   state=progress(state,2,11000);
   assert.equal(state.cueIndex,2,'qualified authored narration continues');
-  state=step(state,'SPEECH_ENDED',{token});
-  assert.equal(state.speechStatus,'completed');
-  assert.equal(state.nameAudioCompleted,false,
-    'narration ending must not fabricate successful name pronunciation');
+  assert.equal(step(state,'SPEECH_ENDED',{token}),state,
+    'an authored track ending cannot complete a named journey without the name');
+  state=step(state,'SPEECH_FAILED',{token,reason:'Named Heart narration unavailable'});
+  assert.equal(state.speechStatus,'failed');
+  assert.equal(state.nameDecision,'provided');
+  assert.equal(state.visitorName,'Morgan');
+  assert.equal(state.nameAudioCompleted,false);
   let late=step(finishQuestion(),'GIVE_NAME',{name:'Morgan'});
   const lateToken=late.speechToken;
   late=step(late,'SPEECH_STARTED',{token:lateToken});
@@ -313,8 +316,9 @@ test('failed optional iPhone name inference does not invalidate observed recorde
     reason:'HeadTTS unavailable'});
   assert.equal(late.authoredAudioEnded,true);
   assert.equal(late.nameSynthesisStatus,'failed');
-  late=step(late,'SPEECH_ENDED',{token:lateToken});
-  assert.equal(late.speechStatus,'completed');
+  assert.equal(step(late,'SPEECH_ENDED',{token:lateToken}),late);
+  late=step(late,'SPEECH_FAILED',{token:lateToken,reason:'Named Heart narration unavailable'});
+  assert.equal(late.speechStatus,'failed');
   assert.equal(late.nameAudioCompleted,false);
 });
 
@@ -416,7 +420,8 @@ test('approved Heart orientation advances during name generation without invente
     type:'invented-end',assetId:'generated-heart:'+token
   }});
   assert.equal(fakeEnd,speaking);
-  assert.equal(step(speaking,'SPEECH_ENDED',{token}).speechStatus,'completed');
+  assert.equal(step(speaking,'SPEECH_ENDED',{token}),speaking,
+    'a completed audio event cannot skip the required observed name completion');
   const ended=step(speaking,'NAME_AUDIO_ENDED',{token,evidence:{
     type:'observed-generated-heart-ended',assetId:'generated-heart:'+token
   }});
@@ -528,4 +533,154 @@ test('localized seam is observed after cue seven, not after an unplayed cue eigh
     type:'localized-name-slot-boundary-observed',cueIndex:8
   }});
   assert.equal(state.nameSlotObserved,true);
+});
+
+test('interruption resumes the established English paragraph with fresh playback authority',()=>{
+  let state=step(finishQuestion(),'SKIP_NAME');
+  const oldToken=state.speechToken;
+  state=step(state,'SPEECH_STARTED',{token:oldToken});
+  state=progress(state,5,46000);
+  state=step(state,'SPEECH_INTERRUPTED',{token:oldToken});
+  assert.equal(step(state,'RETRY_SPEECH'),state);
+  state=step(state,'RESUME_SPEECH');
+  assert.equal(state.track,'after-name');
+  assert.equal(state.cueIndex,5);
+  assert.equal(state.resumeCueIndex,5);
+  assert.equal(state.phase,'orientation');
+  assert.equal(state.speechToken,oldToken+1);
+  assert.equal(state.speechStatus,'pending');
+  assert.equal(state.nameDecision,'skipped');
+  assert.equal(step(state,'SPEECH_STARTED',{token:oldToken}),state);
+  assert.equal(step(state,'RESUME_SPEECH'),state);
+  state=step(state,'SPEECH_STARTED',{token:state.speechToken});
+  assert.equal(progress(state,6,50000,oldToken),state);
+  state=progress(state,6,50000);
+  assert.equal(state.cueIndex,6);
+});
+test('unfinished spoken name resumes before its one approved seam',()=>{
+  let state=step(finishQuestion(),'GIVE_NAME',{name:'Jubi'});
+  const token=state.speechToken;
+  state=step(state,'SPEECH_STARTED',{token});
+  state=step(state,'NAME_SYNTHESIS_STARTED',{token});
+  state=progress(state,8,62352);
+  state=step(state,'NAME_SLOT_OBSERVED',{token,evidence:{
+    type:'authored-name-slot-boundary-observed',cueIndex:8}});
+  state=step(state,'NAME_SEAM_HELD',{token,evidence:{type:'authored-media-paused-at-name-seam'}});
+  state=step(state,'SPEECH_INTERRUPTED',{token});
+  state=step(state,'RESUME_SPEECH');
+  assert.equal(state.visitorName,'Jubi');
+  assert.equal(state.resumeCueIndex,7);
+  assert.equal(state.nameAudioCompleted,false);
+  assert.equal(state.nameSeamHeld,false);
+  assert.equal(state.nameSynthesisStatus,'not-requested');
+  assert.equal(state.nameSlotObserved,false);
+  assert.equal(state.speechStatus,'pending');
+});
+test('a completed name remains established across interruption and is not requested again',()=>{
+  let state=step(finishQuestion(),'GIVE_NAME',{name:'Jubi'});
+  const token=state.speechToken;
+  state=step(state,'SPEECH_STARTED',{token});
+  state=step(state,'NAME_SYNTHESIS_STARTED',{token});
+  state=step(state,'NAME_SYNTHESIS_READY',{token});
+  state=progress(state,8,62352);
+  state=step(state,'NAME_SLOT_OBSERVED',{token,evidence:{
+    type:'authored-name-slot-boundary-observed',cueIndex:8}});
+  state=step(state,'NAME_INSERTION_REQUESTED',{token,evidence:{type:'authored-paragraph-boundary-observed'}});
+  state=step(state,'NAME_AUDIO_STARTED',{token,evidence:{type:'observed-generated-heart-playing'}});
+  state=step(state,'NAME_AUDIO_ENDED',{token,evidence:{type:'observed-generated-heart-ended',assetId:'generated-heart:'+token}});
+  state=progress(state,11,75000);
+  state=step(state,'SPEECH_INTERRUPTED',{token});
+  state=step(state,'RESUME_SPEECH');
+  assert.equal(state.resumeCueIndex,11);
+  assert.equal(state.nameAudioCompleted,true);
+  assert.equal(state.nameInsertionStatus,'completed');
+  assert.equal(step(state,'NAME_SYNTHESIS_STARTED',{token:state.speechToken}),state);
+});
+test('localized resume uses completed-clip evidence and not an unplayed cue',()=>{
+  let state=step(initialState,'BROWSER_LANGUAGE_OBSERVED',{evidence:{
+    type:'browser-language-observed',locale:'es-VE'}});
+  const tracks=Object.fromEntries(Object.entries(OPENING_TRACKS).map(([track,segments])=>
+    [track,segments.map(segment=>({...segment,text:'ES: '+segment.text}))]));
+  state=step(state,'LOCALIZED_NARRATION_READY',{locale:'es-VE',tracks,nameLine:n=>'Ahora, '+n});
+  state=step(state,'RENDER_STARTED');
+  state=step(state,'RENDER_OBSERVED',{evidence:{type:'webgl-pixel-observed',drawCalls:24,nonBackgroundPixel:true}});
+  state=step(state,'VOICE_AVAILABLE',{value:true});
+  state=step(state,'ACTIVATE');
+  state=step(state,'SPEECH_STARTED',{token:state.speechToken});
+  state=advanceLocalized(state,1,step);
+  state=step(state,'SPEECH_INTERRUPTED',{token:state.speechToken});
+  state=step(state,'RESUME_SPEECH');
+  assert.equal(state.resumeCueIndex,2);
+  assert.equal(state.cueIndex,1);
+  assert.equal(state.localizedCompletedCue,1);
+  state=step(state,'SPEECH_STARTED',{token:state.speechToken});
+  state=step(state,'LOCALIZED_CUE_OBSERVED',{token:state.speechToken,evidence:{type:'localized-pcm-cue-playing',cueIndex:2}});
+  assert.equal(state.cueIndex,2);
+  assert.equal(state.localizedCompletedCue,1);
+});
+test('loss of required rendered presence revokes a live speech session',()=>{
+  let state=step(ready(),'ACTIVATE');
+  state=step(state,'SPEECH_STARTED',{token:state.speechToken});
+  state=step(state,'RENDER_FAILED',{reason:'context lost'});
+  assert.equal(state.renderStatus,'failed');
+  assert.equal(state.speechStatus,'failed');
+  assert.equal(state.speaking,false);
+  assert.equal(step(state,'RESUME_SPEECH'),state);
+  assert.equal(step(state,'RETRY_SPEECH'),state);
+  assert.equal(step(state,'SPEECH_ENDED',{token:state.speechToken}),state);
+});
+
+test('interruption before playback preserves pending context without authorizing completion',()=>{
+  let state=step(finishQuestion(),'GIVE_NAME',{name:'Jubi'});
+  state=step(state,'SPEECH_INTERRUPTED',{token:state.speechToken});
+  state=step(state,'RESUME_SPEECH');
+  assert.equal(state.resumeCueIndex,0);
+  assert.equal(state.phase,'welcome');
+  assert.equal(state.visitorName,'Jubi');
+  assert.equal(state.nameDecision,'provided');
+  assert.equal(state.speechStatus,'pending');
+  assert.equal(step(state,'SPEECH_ENDED',{token:state.speechToken}),state);
+});
+test('localized interruption at the name boundary re-establishes the seam before insertion',()=>{
+  let state=step(initialState,'BROWSER_LANGUAGE_OBSERVED',{evidence:{
+    type:'browser-language-observed',locale:'es-VE'}});
+  const tracks=Object.fromEntries(Object.entries(OPENING_TRACKS).map(([track,segments])=>
+    [track,segments.map(segment=>({...segment,text:'ES: '+segment.text}))]));
+  state=step(state,'LOCALIZED_NARRATION_READY',{locale:'es-VE',tracks,nameLine:n=>'Ahora, '+n});
+  state=step(state,'RENDER_STARTED');
+  state=step(state,'RENDER_OBSERVED',{evidence:{type:'webgl-pixel-observed',drawCalls:24,nonBackgroundPixel:true}});
+  state=step(state,'VOICE_AVAILABLE',{value:true});
+  state=step(state,'ACTIVATE');
+  state=step(state,'SPEECH_STARTED',{token:state.speechToken});
+  state=advanceLocalized(state,3,step);
+  state=step(state,'SPEECH_ENDED',{token:state.speechToken});
+  state=step(state,'GIVE_NAME',{name:'Jubi'});
+  let token=state.speechToken;
+  state=step(state,'SPEECH_STARTED',{token});
+  state=advanceLocalized(state,7,step);
+  state=step(state,'NAME_SYNTHESIS_STARTED',{token});
+  state=step(state,'NAME_SLOT_OBSERVED',{token,evidence:{type:'localized-name-slot-boundary-observed',cueIndex:8}});
+  state=step(state,'SPEECH_INTERRUPTED',{token});
+  state=step(state,'RESUME_SPEECH');
+  assert.equal(state.resumeCueIndex,7);
+  assert.equal(state.localizedCompletedCue,6);
+  assert.equal(state.nameSlotObserved,false);
+  token=state.speechToken;
+  state=step(state,'SPEECH_STARTED',{token});
+  state=step(state,'LOCALIZED_CUE_OBSERVED',{token,evidence:{type:'localized-pcm-cue-playing',cueIndex:7}});
+  state=step(state,'LOCALIZED_CLIP_ENDED',{token,evidence:{type:'localized-pcm-ended-observed',source:'observed-generated-piper-audio',assetId:'generated-piper:'+token,cueIndex:7}});
+  state=step(state,'NAME_SYNTHESIS_STARTED',{token});
+  state=step(state,'NAME_SLOT_OBSERVED',{token,evidence:{type:'localized-name-slot-boundary-observed',cueIndex:8}});
+  assert.equal(state.nameSlotObserved,true);
+  state=step(state,'NAME_SYNTHESIS_READY',{token});
+  state=step(state,'NAME_INSERTION_REQUESTED',{token,evidence:{type:'localized-paragraph-ended-observed'}});
+  state=step(state,'NAME_AUDIO_STARTED',{token,evidence:{type:'observed-generated-piper-playing'}});
+  state=step(state,'NAME_AUDIO_ENDED',{token,evidence:{type:'observed-generated-piper-ended',assetId:'generated-piper:'+token}});
+  assert.equal(state.nameAudioCompleted,true);
+  state=step(state,'SPEECH_INTERRUPTED',{token});
+  state=step(state,'RESUME_SPEECH');
+  assert.equal(state.resumeCueIndex,8);
+  assert.equal(state.localizedCompletedCue,7);
+  assert.equal(state.nameAudioCompleted,true);
+  assert.equal(state.nameInsertionStatus,'completed');
 });

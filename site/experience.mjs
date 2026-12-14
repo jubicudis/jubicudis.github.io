@@ -1,4 +1,4 @@
-import {createOpeningStore,openingMessage,nameChoiceReady} from './opening-state.mjs?v=20261115-observed-clip-order-33';
+import {createOpeningStore,openingMessage,nameChoiceReady} from './opening-state.mjs?v=20261214-context-resume-1';
 import {VISITOR_NAME_SLOT} from './opening-script.mjs?v=20261108-name-slot-21';
 import {createVioletVoiceEngine} from './violet-voice.mjs?v=20261115-source-errors-30';
 import {resolveVioletOpeningAudio,validateHeartTimeline,cueAtObservedPosition,
@@ -67,10 +67,11 @@ async function playLocalizedTrack(state){
   const segments=localizedPresentation.tracks[track];
   const visitorName=state.visitorName;
   try{
-    for(let i=0;i<segments.length;i++){
+    for(let i=state.resumeCueIndex??0;i<segments.length;i++){
       if(!authorizedSpeech(token))return;
       // The name is a separate synthesized line at the approved seam.
-      if(track==='after-name'&&i===NAME_SLOT.beforeCueIndex&&visitorName){
+      if(track==='after-name'&&i===NAME_SLOT.beforeCueIndex&&visitorName&&
+         !store.getState().nameAudioCompleted){
         const line=localizedPresentation.nameLine(visitorName);
         store.dispatch({type:'LOCALIZED_NAME_LINE_READY',token,text:line});
         store.dispatch({type:'NAME_SYNTHESIS_STARTED',token});
@@ -137,6 +138,10 @@ async function playLocalizedClip(text,token,{cueIndex=null,name=false,nameCueInd
     const session=voice.playGenerated({
       wav:generated.wav,token,sourceKind:'piper',
       emit:event=>{
+        if(event.type==='SPEECH_INTERRUPTED'){
+          reject(new Error('Localized narration interrupted'));
+          return;
+        }
         if(!authorizedSpeech(token))return;
         if(event.type==='SPEECH_STARTED'){
           started=true;
@@ -296,8 +301,16 @@ async function beginSpeech(state){
   preparedName=null;
   pendingNameBoundary=null;
   nameSynthesisError=null;
-  playApprovedTrack(state);
-  if(state.nameDecision!=='provided'||!authorizedSpeech(state.speechToken))return;
+  const resumeCue=state.resumeCueIndex;
+  const resumeAtMs=resumeCue===null?0:timeline?.tracks[state.track]?.cues[resumeCue]?.startMs;
+  if(!Number.isFinite(resumeAtMs)){
+    store.dispatch({type:'SPEECH_FAILED',token:state.speechToken,
+      reason:'Approved resume paragraph is unavailable'});
+    return;
+  }
+  playApprovedTrack(state,{resumeAtMs});
+  if(state.nameDecision!=='provided'||state.nameAudioCompleted||
+     !authorizedSpeech(state.speechToken))return;
   const token=state.speechToken;
   store.dispatch({type:'NAME_SYNTHESIS_STARTED',token});
   // The iPhone shares GPU memory with the browser's Heart WASM worker.
@@ -427,7 +440,7 @@ function render(state,previous,event){
     state.languageStatus!=='qualified';
   activate.hidden=state.phase!=='dormant'&&!recoverable;
   activate.setAttribute('aria-label',recoverable
-    ?'Replay Violet’s approved narration':'Activate Violet');
+    ?(state.speechStatus==='interrupted'?'Resume Violet’s presentation':'Replay Violet’s approved narration'):'Activate Violet');
   failure.hidden=state.renderStatus!=='failed';
   if(state.renderStatus==='failed')
     failure.textContent='Violet could not be rendered on this device. '+state.renderFailure;
@@ -459,7 +472,9 @@ activate.addEventListener('click',()=>{
   const state=store.getState();
   if(state.renderStatus!=='observed'||state.voiceSupported!==true||
      state.languageStatus!=='qualified')return;
-  if(['failed','unavailable','interrupted'].includes(state.speechStatus))
+  if(state.speechStatus==='interrupted')
+    store.dispatch({type:'RESUME_SPEECH'});
+  else if(['failed','unavailable'].includes(state.speechStatus))
     store.dispatch({type:'RETRY_SPEECH'});
   else if(state.phase==='dormant')
     store.dispatch({type:'ACTIVATE'});

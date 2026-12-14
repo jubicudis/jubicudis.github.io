@@ -25,7 +25,7 @@ function ribbonFlowAt(elapsedMs,reducedMotion=false){
   ]);
 }
 export const initialState=Object.freeze({
-  phase:'dormant',track:null,cueIndex:0,visitorName:null,nameDecision:null,
+  phase:'dormant',track:null,cueIndex:0,resumeCueIndex:null,visitorName:null,nameDecision:null,
   browserLocale:null,presentationLocale:null,languageStatus:'unobserved',
   localizedTracks:null,localizedNameLine:null,localizedAudioPositionMs:null,
   localizedCompletedCue:-1,
@@ -179,7 +179,12 @@ export function reduceOpening(state,event){
     case 'RENDER_FAILED':
       if(state.renderStatus!=='failed'&&typeof event.reason==='string')
         patch={renderStatus:'failed',renderEvidence:null,
-          renderFailure:event.reason.slice(0,240)};
+          renderFailure:event.reason.slice(0,240),
+          ...(['pending','speaking'].includes(state.speechStatus)?{
+            speaking:false,speechStatus:'failed',observedSpeechPose:null,
+            observedAudioLevel:0,inferenceStatus:'idle',
+            speechFailureReason:'Required rendered presence was lost'
+          }:{})};
       break;
     case 'VOICE_AVAILABLE':
       if(state.phase==='dormant'&&state.renderStatus!=='failed'&&
@@ -188,7 +193,7 @@ export function reduceOpening(state,event){
       break;
     case 'ACTIVATE':
       if(state.phase==='dormant'&&state.renderStatus==='observed'&&state.voiceSupported===true&&state.languageStatus==='qualified')
-        patch={phase:'asking-name',track:'asking-name',cueIndex:0,enteredAt:when,
+        patch={phase:'asking-name',track:'asking-name',cueIndex:0,resumeCueIndex:null,enteredAt:when,
           speaking:false,speechStatus:'pending',speechToken:state.speechToken+1,
           playbackPositionMs:null,generatedPositionMs:null,envelopePositionMs:null,localizedAudioPositionMs:null,localizedCompletedCue:-1,
           observedSpeechPose:null,observedAudioLevel:0,nameAudioCompleted:false,nameAudioPlaying:false,
@@ -197,11 +202,11 @@ export function reduceOpening(state,event){
     case 'RETRY_SPEECH':
       // A visitor gesture authorizes replay of the same approved track.
       // No automatic retry invents an observed outcome or bypasses WebKit.
-      if(['failed','unavailable','interrupted'].includes(state.speechStatus)&&
+      if(['failed','unavailable'].includes(state.speechStatus)&&
          state.track&&state.renderStatus==='observed'&&
          state.voiceSupported===true&&state.languageStatus==='qualified'){
         const first=OPENING_TRACKS[state.track][0];
-        patch={phase:first.phase,cueIndex:0,enteredAt:when,
+        patch={phase:first.phase,cueIndex:0,resumeCueIndex:null,enteredAt:when,
           speaking:false,speechStatus:'pending',speechFailureReason:null,
           speechToken:state.speechToken+1,
           playbackPositionMs:null,generatedPositionMs:null,
@@ -213,12 +218,47 @@ export function reduceOpening(state,event){
           nameSeamHeld:false,authoredAudioEnded:false};
       }
       break;
+    case 'RESUME_SPEECH':
+      // A visitor gesture resumes an interrupted, not a failed, delivery.
+      // The last established subject is retained; a fresh token requires
+      // real playback evidence. Replay a paragraph rather than inventing
+      // a word boundary in recorded audio.
+      if(state.speechStatus==='interrupted'&&state.track&&
+         state.renderStatus==='observed'&&state.voiceSupported===true&&
+         state.languageStatus==='qualified'){
+        const segments=OPENING_TRACKS[state.track];
+        let cue=state.localizedTracks
+          ?Math.min(segments.length-1,state.localizedCompletedCue+1)
+          :state.cueIndex;
+        const nameComplete=state.nameDecision==='provided'&&state.nameAudioCompleted;
+        // The name belongs only at the approved seam. If it was not
+        // observed complete, re-establish the preceding paragraph first.
+        if(state.track===VISITOR_NAME_SLOT.track&&state.nameDecision==='provided'&&
+           !nameComplete&&cue>=VISITOR_NAME_SLOT.beforeCueIndex)
+          cue=VISITOR_NAME_SLOT.afterCueIndex;
+        const visibleCue=Math.min(state.cueIndex,cue);
+        patch={phase:segments[visibleCue].phase,cueIndex:visibleCue,
+          resumeCueIndex:cue,enteredAt:when,
+          speaking:false,speechStatus:'pending',speechFailureReason:null,
+          speechToken:state.speechToken+1,playbackPositionMs:null,
+          generatedPositionMs:null,envelopePositionMs:null,
+          localizedAudioPositionMs:null,
+          localizedCompletedCue:state.localizedTracks
+            ?Math.min(state.localizedCompletedCue,cue-1):-1,
+          observedSpeechPose:null,observedAudioLevel:0,inferenceStatus:'idle',
+          nameAudioCompleted:nameComplete,nameAudioPlaying:false,
+          nameSynthesisStatus:nameComplete?'ready':'not-requested',
+          nameInsertionStatus:nameComplete?'completed':'not-requested',
+          nameSlotObserved:nameComplete&&state.nameSlotObserved,
+          nameSeamHeld:false,authoredAudioEnded:false};
+      }
+      break;
     case 'GIVE_NAME':
       if(!nameChoiceReady(state)||typeof event.name!=='string')break;
       {
         const name=event.name.replace(/[\u0000-\u001F\u007F<>]/g,'')
           .trim().replace(/\s+/g,' ').slice(0,48);
-        if(name)patch={phase:'welcome',track:'after-name',cueIndex:0,
+        if(name)patch={phase:'welcome',track:'after-name',cueIndex:0,resumeCueIndex:null,
           visitorName:name,nameDecision:'provided',enteredAt:when,
           speaking:false,speechStatus:'pending',speechToken:state.speechToken+1,
           playbackPositionMs:null,generatedPositionMs:null,envelopePositionMs:null,localizedCompletedCue:-1,
@@ -228,7 +268,7 @@ export function reduceOpening(state,event){
       break;
     case 'SKIP_NAME':
       if(nameChoiceReady(state))
-        patch={phase:'welcome',track:'after-name',cueIndex:0,
+        patch={phase:'welcome',track:'after-name',cueIndex:0,resumeCueIndex:null,
           visitorName:null,nameDecision:'skipped',enteredAt:when,
           speaking:false,speechStatus:'pending',speechToken:state.speechToken+1,
           playbackPositionMs:null,generatedPositionMs:null,envelopePositionMs:null,localizedCompletedCue:-1,

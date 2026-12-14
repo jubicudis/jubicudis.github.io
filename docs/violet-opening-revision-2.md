@@ -26,3 +26,16 @@ No conventional menus, fake buttons, chapters or inferred content.
 Voice: selected Kokoro af_heart, free Apache-2.0 model, natural pitch.
 The accepted Structured Bloom A2 artwork is not altered.
 No unapproved presentation material follows the approved final line.
+
+## Interruption and continuation (2026-12-14)
+
+An observed interruption retains the subject, voluntary visitor identity, current
+paragraph and completed name delivery. Resumption is a separate visitor-authorized
+transition from retrying failed media. A new speech token rejects callbacks from
+the interrupted session. English Heart resumes at an actual approved recording
+paragraph boundary; localized narration resumes at the first unresolved clip.
+An unfinished spoken name re-establishes the paragraph preceding the approved
+insertion seam. A completed spoken name is not synthesized or inserted again.
+No completion is inferred from the checkpoint. Loss of required WebGL presence
+revokes an active narration session. The approved spoken text and artwork remain
+unchanged.
