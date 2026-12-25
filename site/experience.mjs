@@ -1,9 +1,9 @@
-import {createOpeningStore,nameChoiceReady} from './opening-state.mjs?v=20261225-context-continuation-1';
+import {createOpeningStore,nameChoiceReady} from './opening-state.mjs?v=20261225-recorded-principles-1';
 import {VISITOR_NAME_SLOT} from './opening-script.mjs?v=20261108-name-slot-21';
 import {createVioletVoiceEngine} from './violet-voice.mjs?v=20261115-source-errors-30';
 import {resolveVioletOpeningAudio,validateHeartTimeline,cueAtObservedPosition,
   VIOLET_TIMELINE_URL,VIOLET_HEART_CONTINUATION} from './violet-selected-voice.mjs?v=20261106-name-05';
-import {synthesizeHeartName,synthesizeHeartText,sampleGeneratedViseme} from './violet-dynamic-name.mjs?v=20261225-context-continuation-1';
+import {synthesizeHeartName,sampleGeneratedViseme} from './violet-dynamic-name.mjs?v=20261225-recorded-principles-1';
 import {HEART_ENVELOPE_URL,validateHeartEnvelope,sampleMeasuredHeartEnvelope}
   from './violet-heart-envelope.mjs';
 
@@ -14,9 +14,9 @@ import {createBrowserPiperAdapter,piperVoiceForLocale}
 import {OPENING_TRACKS,VISITOR_NAME_SLOT as NAME_SLOT}
   from './opening-script.mjs?v=20261108-name-slot-21';
 
-import {establishedOpeningCaption} from './presentation-authority.mjs?v=20261225-context-continuation-1';
+import {establishedOpeningCaption} from './presentation-authority.mjs?v=20261225-recorded-principles-1';
 
-import {PRINCIPLES,principleAction} from './causal-presentation.mjs';
+import {PRINCIPLES,principleAction} from './causal-presentation.mjs?v=20261225-recorded-principles-1';
 const stage=document.getElementById('environment');
 const activate=document.getElementById('violet-activate');
 const dialogue=document.getElementById('visitor-dialogue');
@@ -28,7 +28,7 @@ const failure=document.getElementById('render-failure');
 const audioFailure=document.getElementById('audio-failure');
 const principleControl=document.getElementById('principle-action');
 const preparation=document.getElementById('principle-preparation');
-let translatedPrinciples=null;
+let translatedPrinciples=null,principleClips=null;
 let scene=null,timeline=null,envelope=null,narrationLoadFailure=null,activeNameAudio=null;
 let preparedName=null,nameSynthesisError=null,pendingNameBoundary=null;
 let localizedPresentation=null,localizedAdapter=null,localizedFailure=null;
@@ -71,19 +71,54 @@ store.dispatch({type:'BROWSER_LANGUAGE_OBSERVED',
   evidence:{type:'browser-language-observed',locale:canonicalBrowserLocale}});
 const voice=createVioletVoiceEngine();
 
-function preparePrinciple(state){
+async function preparePrinciple(state){
   const p=state.principleScene,localized=state.browserLocale?.split('-')[0]!=='en';
-  const line=localized?translatedPrinciples?.[p.cue]:PRINCIPLES[p.cue];
-  if(!line){store.dispatch({type:'PRINCIPLE_TEXT_FAILED',generation:p.generation,reason:'Localized continuation is unavailable'});return;}
-  store.dispatch({type:'PRINCIPLE_TEXT_READY',generation:p.generation,text:line.text,action:line.action});
+  try{
+    const line=localized?translatedPrinciples?.[p.cue]:PRINCIPLES[p.cue];
+    if(!line)throw new Error('Localized continuation is unavailable');
+    if(!localized&&!principleClips){
+      const response=await fetch('/site/audio/heart-principles.json',{cache:'no-cache'});
+      if(!response.ok)throw new Error('Heart continuation media metadata unavailable');
+      const data=await response.json();
+      if(data.version!==1||data.source!=='inventor-principles-v1'||data.voiceId!=='af_heart'||data.clips?.length!==PRINCIPLES.length)
+        throw new Error('Heart continuation metadata does not match the narrative');
+      principleClips=Object.freeze(data.clips.map((clip,i)=>{
+        if(clip.index!==i||clip.text!==PRINCIPLES[i].text||clip.src!=='/site/audio/violet-heart-principle-'+i+'.mp3'||
+          !/^[a-f0-9]{64}$/.test(clip.sha256)||!Number.isFinite(clip.durationMs)||clip.durationMs<=0||
+          clip.windowMs!==40||!Array.isArray(clip.levels)||!clip.levels.length||
+          !clip.levels.every(v=>Number.isInteger(v)&&v>=0&&v<=255))throw new Error('Unqualified recorded Heart continuation cue '+i);
+        return Object.freeze({...clip,levels:Object.freeze(clip.levels)});
+      }));
+    }
+    if(store.getState().principleScene.generation!==p.generation)return;
+    store.dispatch({type:'PRINCIPLE_TEXT_READY',generation:p.generation,text:line.text,action:line.action,
+      audioAsset:localized?null:principleClips[p.cue].src});
+  }catch(error){store.dispatch({type:'PRINCIPLE_TEXT_FAILED',generation:p.generation,reason:String(error?.message||error)});}
 }
 async function playPrinciple(state){
-  const token=state.speechToken,kind=state.browserLocale?.split('-')[0]==='en'?'heart':'piper';
+  const token=state.speechToken,kind=state.browserLocale?.split('-')[0]==='en'?'authored':'piper';
   try{
-    const generated=kind==='heart'?await synthesizeHeartText(state.principleScene.text):await localizedAdapter.synthesize(state.principleScene.text);
+    if(kind==='authored'){
+      const clip=principleClips?.[state.principleScene.cue];
+      if(!clip||clip.src!==state.principleScene.audioAsset||clip.text!==state.principleScene.text)throw new Error('Selected Heart recording is unavailable');
+      const onPosition=observation=>{
+        if(!authorizedSpeech(token)||observation?.source!=='observed-authored-audio'||observation.assetId!==clip.src||!observation.playing)return;
+        const level=clip.levels[Math.min(clip.levels.length-1,Math.floor(observation.elapsedMs/clip.windowMs))];
+        if(Number.isInteger(level))store.dispatch({type:'PRINCIPLE_AUDIO_FRAME',token,evidence:observation,level});
+      };
+      localizedFrameObserver=onPosition;
+      voice.playAuthored({src:clip.src,token,onPosition,emit:event=>{
+        if(!authorizedSpeech(token))return;
+        if(event.type==='SPEECH_STARTED')store.dispatch({type:'PRINCIPLE_SPEECH_STARTED',token,source:'observed-authored-audio',assetId:clip.src});
+        else if(event.type==='SPEECH_ENDED')store.dispatch({type:'PRINCIPLE_SPEECH_ENDED',token,evidence:{type:'principle-media-ended',kind:'authored',assetId:clip.src}});
+        else if(['SPEECH_INTERRUPTED','SPEECH_FAILED','SPEECH_UNAVAILABLE'].includes(event.type))store.dispatch(event);
+      }});
+      return;
+    }
+    const generated=await localizedAdapter.synthesize(state.principleScene.text);
     if(!authorizedSpeech(token))return;
     const onPosition=observation=>{
-      if(!authorizedSpeech(token)||observation?.source!=='observed-generated-'+kind+'-audio'||!observation.playing)return;
+      if(!authorizedSpeech(token)||observation?.source!=='observed-generated-piper-audio'||!observation.playing)return;
       const start=Math.min(generated.pcm.length-1,Math.floor(observation.elapsedMs*generated.sampleRate/1000));
       const end=Math.min(generated.pcm.length,start+Math.max(1,Math.floor(generated.sampleRate*.02)));
       let sum=0;for(let i=start;i<end;i++)sum+=generated.pcm[i]*generated.pcm[i];
@@ -91,17 +126,16 @@ async function playPrinciple(state){
       store.dispatch({type:'PRINCIPLE_AUDIO_FRAME',token,evidence:observation,level});
     };
     localizedFrameObserver=onPosition;
-    voice.playGenerated({wav:generated.wav,token,sourceKind:kind,onPosition,
+    voice.playGenerated({wav:generated.wav,token,sourceKind:'piper',onPosition,
       emit:event=>{
         if(!authorizedSpeech(token))return;
-        if(event.type==='SPEECH_STARTED')store.dispatch({type:'PRINCIPLE_SPEECH_STARTED',token,source:'observed-generated-'+kind+'-audio'});
+        if(event.type==='SPEECH_STARTED')store.dispatch({type:'PRINCIPLE_SPEECH_STARTED',token,source:'observed-generated-piper-audio',assetId:'generated-piper:'+token});
         else if(['SPEECH_INTERRUPTED','SPEECH_FAILED','SPEECH_UNAVAILABLE'].includes(event.type))store.dispatch(event);
       },
-      onEnded:()=>{if(authorizedSpeech(token))store.dispatch({type:'PRINCIPLE_SPEECH_ENDED',token,evidence:{type:'principle-media-ended',kind,assetId:'generated-'+kind+':'+token}});}
+      onEnded:()=>{if(authorizedSpeech(token))store.dispatch({type:'PRINCIPLE_SPEECH_ENDED',token,evidence:{type:'principle-media-ended',kind:'piper',assetId:'generated-piper:'+token}});}
     });
   }catch(error){if(authorizedSpeech(token))store.dispatch({type:'SPEECH_FAILED',token,reason:String(error?.message||error)});}
 }
-
 
 async function playLocalizedTrack(state){
   const token=state.speechToken,track=state.track;
@@ -453,6 +487,12 @@ function observeApprovedSpeechFrame(){
   });
 }
 function observeSpeechFrame(){
+  if(store.getState().track==='principles'){
+    const token=store.getState().speechToken,source=voice.activeSource();
+    const observation=source==='authored'?voice.sampleAuthoredClock(token):source==='generated'?voice.sampleGeneratedClock(token):null;
+    if(observation)localizedFrameObserver?.(observation);
+    return;
+  }
   if(localizedFrameObserver&&voice.activeSource()==='generated'){
     const observation=voice.sampleGeneratedClock(store.getState().speechToken);
     if(observation)localizedFrameObserver(observation);
@@ -622,7 +662,7 @@ const localizedReady=(async()=>{
 })();
 store.dispatch({type:'RENDER_STARTED'});
 try{
-  const {createVioletEnvironment}=await import('./violet-environment.mjs?v=20261225-context-continuation-1');
+  const {createVioletEnvironment}=await import('./violet-environment.mjs?v=20261225-recorded-principles-1');
   scene=await createVioletEnvironment(document.getElementById('world'),{
     onObserved:evidence=>store.dispatch({type:'RENDER_OBSERVED',evidence}),
     onFailure:error=>store.dispatch({type:'RENDER_FAILED',reason:error.message||String(error)}),

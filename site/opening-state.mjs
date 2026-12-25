@@ -4,8 +4,8 @@
 // can advance the presentation without a real audio playback observation.
 import {OPENING_TRACKS,VISITOR_NAME_SLOT,openingTrackForPhase,visibleOpeningSegment}
   from './opening-script.mjs';
-import {initialPresentationAuthority,reconcileOpeningPresentation} from './presentation-authority.mjs?v=20261225-context-continuation-1';
-import {PRINCIPLES,initialPrincipleScene,requestPrincipleScene,admitPrincipleScene,principleAction} from './causal-presentation.mjs';
+import {initialPresentationAuthority,reconcileOpeningPresentation} from './presentation-authority.mjs?v=20261225-recorded-principles-1';
+import {POWER_SCREEN_RGB,PRINCIPLES,initialPrincipleScene,requestPrincipleScene,admitPrincipleScene,principleAction} from './causal-presentation.mjs?v=20261225-recorded-principles-1';
 
 // Four physical A2 structural influences are derived from actual observed
 // Heart sound energy, not an independent animation timer or page phase guess.
@@ -78,7 +78,7 @@ export function reduceOpening(state,event){
       if(e?.type==='experience-scene-observed'&&e.generation===p.generation&&e.pose===p.requested&&
         e.personDrawn===true&&e.computerDrawn===true&&e.screenDrawn===true&&
         Array.isArray(e.pixel)&&e.pixel.length===3&&e.pixel.every(x=>Number.isInteger(x)&&x>=0&&x<=255)&&
-        (p.requested==='power-contact'?e.pixel.every(x=>x===0)&&e.contact===true:e.pixel.some(x=>x>0)))
+        (p.requested==='power-contact'?e.pixel.every(x=>x===0)&&e.contact===true:e.pixel.every((x,i)=>x===POWER_SCREEN_RGB[i])))
         patch={experienceScene:Object.freeze({...p,observed:Object.freeze({...e,pixel:Object.freeze([...e.pixel])})})};
       break;
     }
@@ -91,8 +91,9 @@ export function reduceOpening(state,event){
     case 'PRINCIPLE_TEXT_READY':
       if(state.track==='principles'&&state.principleScene.delivery==='preparing-speech'&&
         event.generation===state.principleScene.generation&&typeof event.text==='string'&&event.text.trim()&&
+        (state.browserLocale?.split('-')[0]==='en'?event.audioAsset==='/site/audio/violet-heart-principle-'+state.principleScene.cue+'.mp3':event.audioAsset===null)&&
         (PRINCIPLES[state.principleScene.cue].action===null?event.action===null:typeof event.action==='string'&&event.action.trim()))
-        patch={principleScene:Object.freeze({...state.principleScene,text:event.text,action:event.action,delivery:'requested-speech'}),
+        patch={principleScene:Object.freeze({...state.principleScene,text:event.text,action:event.action,audioAsset:event.audioAsset,delivery:'requested-speech'}),
           speaking:false,speechStatus:'pending',speechToken:state.speechToken+1,speechFailureReason:null,
           observedSpeechPose:null,observedAudioLevel:0,localizedAudioPositionMs:null};
       break;
@@ -102,12 +103,12 @@ export function reduceOpening(state,event){
       break;
     case 'PRINCIPLE_SPEECH_STARTED':
       if(state.track==='principles'&&state.speechStatus==='pending'&&event.token===state.speechToken&&
-        ['observed-generated-heart-audio','observed-generated-piper-audio'].includes(event.source))
+        (state.principleScene.audioAsset?event.source==='observed-authored-audio'&&event.assetId===state.principleScene.audioAsset:event.source==='observed-generated-piper-audio'&&event.assetId==='generated-piper:'+event.token))
         patch={speaking:true,speechStatus:'speaking',principleScene:Object.freeze({...state.principleScene,delivery:'speaking'})};
       break;
     case 'PRINCIPLE_AUDIO_FRAME':
       if(state.track==='principles'&&state.speaking&&event.token===state.speechToken&&event.evidence?.playing===true&&
-        ['observed-generated-heart-audio','observed-generated-piper-audio'].includes(event.evidence.source)&&
+        (state.principleScene.audioAsset?event.evidence.source==='observed-authored-audio'&&event.evidence.assetId===state.principleScene.audioAsset:event.evidence.source==='observed-generated-piper-audio'&&event.evidence.assetId==='generated-piper:'+event.token)&&
         Number.isFinite(event.evidence.elapsedMs)&&event.evidence.elapsedMs>=0&&
         (state.localizedAudioPositionMs===null||event.evidence.elapsedMs>=state.localizedAudioPositionMs)&&
         Number.isInteger(event.level)&&event.level>=0&&event.level<=255)
@@ -115,8 +116,8 @@ export function reduceOpening(state,event){
       break;
     case 'PRINCIPLE_SPEECH_ENDED':
       if(state.track==='principles'&&state.speaking&&event.token===state.speechToken&&
-        event.evidence?.type==='principle-media-ended'&&event.evidence.assetId===('generated-'+event.evidence.kind+':'+event.token)&&
-        ['heart','piper'].includes(event.evidence.kind))
+        event.evidence?.type==='principle-media-ended'&&
+        (state.principleScene.audioAsset?event.evidence.kind==='authored'&&event.evidence.assetId===state.principleScene.audioAsset:event.evidence.kind==='piper'&&event.evidence.assetId==='generated-piper:'+event.token))
         patch={speaking:false,speechStatus:'completed',observedSpeechPose:null,observedAudioLevel:0,
           principleScene:Object.freeze({...state.principleScene,delivery:'spoken'})};
       break;

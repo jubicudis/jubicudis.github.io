@@ -1,3 +1,4 @@
+import {POWER_SCREEN_RGB} from './causal-presentation.mjs?v=20261225-recorded-principles-1';
 // The breakfast subject is actual geometry in Violet's existing scene, not a
 // separate canvas or a claim about PA-000's physical optical output.
 export function createCausalVisuals(T,scene){
@@ -52,7 +53,7 @@ export function createCausalVisuals(T,scene){
     if(current?.generation===p.generation)return;
     current=p;drawnGeneration=null;reportedGeneration=null;
     const opened=p.requested!=='intact-lit';light.value=p.requested==='open-dark'?0:1;
-    egg.position.set(0,.36,.18);
+    egg.position.set(0,.23,.18);
     top.position.set(opened?-.88:0,opened?-.21:0,opened?.25:0);
     bottom.position.set(opened?.78:0,opened?-.23:0,opened?.24:0);
     top.rotation.set(opened?.32:0,0,opened?1.10:0);
@@ -61,8 +62,8 @@ export function createCausalVisuals(T,scene){
   }
   function layout(camera,mobile){
     const width=camera.right-camera.left,height=camera.top-camera.bottom;
-    root.position.set(mobile?0:width*.20,mobile?-height*.12:-height*.035,0);
-    root.scale.setScalar(Math.min(width/(mobile?4.5:8.5),height/(mobile?6.6:3.7)));
+    root.position.set(mobile?0:width*.24,mobile?-height*.13:-height*.055,0);
+    root.scale.setScalar(Math.min(width/(mobile?4.5:9.9),height/(mobile?6.6:4.1)));
     root.rotation.set(.14,-.18,0);
   }
   function observe(renderer,canvas,camera){
@@ -75,7 +76,7 @@ export function createCausalVisuals(T,scene){
     const gl=renderer.getContext(),pixel=new Uint8Array(4);
     gl.readPixels(Math.floor((marker.x*.5+.5)*canvas.width),Math.floor((marker.y*.5+.5)*canvas.height),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
     const rgb=Array.from(pixel.slice(0,3)),dark=current.requested==='open-dark';
-    if(dark?rgb.some(x=>x!==0):!rgb.some(x=>x>0))return null;
+    if(dark?rgb.some(x=>x!==0):!(rgb[0]>rgb[1]&&rgb[1]>rgb[2]))return null;
     reportedGeneration=current.generation;
     return Object.freeze({type:'principle-scene-observed',generation:current.generation,scene:current.requested,
       subject:'breakfast-egg',drawn:true,pixel:rgb});
@@ -85,7 +86,7 @@ export function createCausalVisuals(T,scene){
 
 // One person, one desk and one computer retain their identities across the
 // first experience illustration. The screen is a part of that computer.
-export function createComputerExperience(T,scene,approvedArt){
+export function createComputerExperience(T,scene,approvedArt,approvedFace){
   const root=new T.Group();root.name='intended-computer-experience';root.visible=false;scene.add(root);
   const material=color=>new T.MeshStandardMaterial({color,roughness:.72,metalness:.05});
   const personMat=material(0x30394e),skin=material(0xa0a8b7),deskMat=material(0x6e5546),caseMat=material(0x44536b);
@@ -97,15 +98,20 @@ export function createComputerExperience(T,scene,approvedArt){
   for(const x of [-.88,1.50])for(const z of [-.40,.40])box(x,-.71,z,.095,1.13,.095,deskMat);
   const monitor=box(.68,.63,0,1.32,.89,.13,caseMat);
   const screen=box(.68,.63,.076,1.17,.74,.012,screenMat);
-  const display=mesh(new T.PlaneGeometry(.82,.61),new T.MeshBasicMaterial({map:approvedArt,transparent:true,depthWrite:false}),.68,.63,.09);
-  display.visible=false;
+  const display=mesh(new T.PlaneGeometry(.82,.82*687/970),new T.MeshBasicMaterial({map:approvedArt,transparent:true,depthWrite:false}),.68,.63,.09);
+  const faceDisplay=mesh(new T.PlaneGeometry(.82*475/970,.82*326/970),new T.MeshBasicMaterial({map:approvedFace,transparent:true,depthWrite:false}),.68+.82*(517-485)/970,.63+.82*(343.5-320)/970,.094);
+  display.visible=false;faceDisplay.visible=false;
   box(.68,.105,-.04,.16,.30,.17,caseMat);box(.68,.015,.04,.60,.065,.42,caseMat);
   box(.11,-.035,.35,.77,.055,.25,caseMat);
   // A standing person in ordinary silhouette. The hand is a real member,
   // reaching the power control; the power response follows observed contact.
   // Person members have stable mesh identities for the duration of the demonstration.
-  const head=ball(-1.16,.91,.36,.24,skin);
-  const torso=box(-1.16,.32,.36,.48,.70,.32,personMat);
+  const head=ball(-1.16,.89,.36,.22,skin);head.scale.set(.84,1.10,.94);
+  mesh(new T.CylinderGeometry(.086,.10,.22,20),skin,-1.16,.62,.36);
+  const torso=mesh(new T.CapsuleGeometry(.225,.48,8,24),personMat,-1.16,.22,.36);torso.scale.set(1,.94,.77);
+  const hips=mesh(new T.CapsuleGeometry(.19,.15,8,24),personMat,-1.16,-.22,.36);hips.rotation.z=Math.PI/2;hips.scale.z=.8;
+  const leftArm=mesh(new T.CapsuleGeometry(.081,.47,8,18),personMat,-1.40,.14,.36);leftArm.rotation.z=-.12;
+  const leftHand=ball(-1.44,-.18,.36,.077,skin);leftHand.scale.y=1.25;
   const upper=new T.Mesh(new T.CylinderGeometry(.085,.10,1,12),personMat),lower=new T.Mesh(new T.CylinderGeometry(.07,.085,1,12),personMat);
   root.add(upper,lower);
   const hand=ball(-.82,.11,.40,.085,skin);
@@ -113,9 +119,9 @@ export function createComputerExperience(T,scene,approvedArt){
   const resting=new T.Vector3(-.53,.04,.54);
   // The contact is the monitor's physical power control on its bezel.
   const control=ball(.06,.28,.088,.033,material(0xc8d8ed));
-  for(const [x,z] of [[-1.28,.36],[-1.02,.36]]){
-    const leg=mesh(new T.CapsuleGeometry(.10,.58,6,12),personMat,x,-.36,z);
-    box(x,-.82,z+.06,.24,.12,.40,personMat);
+  for(const [x,z] of [[-1.28,.36],[-1.03,.36]]){
+    mesh(new T.CapsuleGeometry(.105,.74,8,20),personMat,x,-.72,z);
+    const foot=mesh(new T.SphereGeometry(1,20,12),personMat,x,-1.20,z+.09);foot.scale.set(.12,.075,.22);
   }
   function segment(m,a,b){const delta=new T.Vector3().subVectors(b,a);m.position.copy(a).add(b).multiplyScalar(.5);m.scale.y=delta.length();m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());}
   let current=null,drawn=new Set(),reported=null;
@@ -126,14 +132,14 @@ export function createComputerExperience(T,scene,approvedArt){
     if(current?.generation===p.generation)return;
     current=p;drawn=new Set();reported=null;
     const on=p.requested==='welcoming';
-    screenMat.color.set(on?0x4c7099:0x000000);display.visible=on;
+    screenMat.color.set(on?((POWER_SCREEN_RGB[0]<<16)|(POWER_SCREEN_RGB[1]<<8)|POWER_SCREEN_RGB[2]):0x000000);display.visible=on;faceDisplay.visible=on;
     hand.position.copy(on?resting:control.position);
     segment(upper,shoulder,elbow);segment(lower,elbow,hand.position);
   }
   function layout(camera,mobile){
     const width=camera.right-camera.left,height=camera.top-camera.bottom;
-    root.position.set(mobile?0:width*.21,mobile?-height*.12:-height*.06,0);
-    root.scale.setScalar(Math.min(width/(mobile?3.6:7.4),height/(mobile?6.3:3.1)));
+    root.position.set(mobile?0:width*.24,mobile?-height*.13:-height*.035,0);
+    root.scale.setScalar(Math.min(width/(mobile?3.9:8.9),height/(mobile?6.3:3.6)));
     root.rotation.set(-.055,-.12,0);
   }
   function observe(renderer,canvas,camera){
@@ -143,7 +149,7 @@ export function createComputerExperience(T,scene,approvedArt){
     const pixel=new Uint8Array(4),gl=renderer.getContext();
     gl.readPixels(Math.floor((marker.x*.5+.5)*canvas.width),Math.floor((marker.y*.5+.5)*canvas.height),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
     const rgb=Array.from(pixel.slice(0,3)),on=current.requested==='welcoming';
-    if(on?!rgb.some(x=>x>0):rgb.some(x=>x!==0))return null;
+    if(on?!rgb.every((x,i)=>x===POWER_SCREEN_RGB[i]):rgb.some(x=>x!==0))return null;
     const contact=hand.position.distanceToSquared(control.position)===0;
     if(!on&&!contact)return null;
     reported=current.generation;

@@ -127,7 +127,7 @@ export function reconcileOpeningPresentation(previous,next,event,messageForCue){
   if(event.type==='PRINCIPLE_SPEECH_STARTED'){
     observedCue=next.cueIndex;source=event.source;
   }else if(event.type==='PRINCIPLE_SPEECH_ENDED'){
-    observedCue=next.cueIndex;ended=true;source='observed-generated-'+event.evidence.kind+'-audio';
+    observedCue=next.cueIndex;ended=true;source=event.evidence.kind==='authored'?'observed-authored-audio':'observed-generated-piper-audio';
   }else if(event.type==='SPEECH_CUE_OBSERVED'){
     // Authored media cannot skip the approved generated-name seam.
     if(next.nameDecision==='provided'&&!next.nameAudioCompleted&&

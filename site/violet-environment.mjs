@@ -8,7 +8,7 @@ import {createVioletAppearanceCapabilities} from './violet-appearance.mjs?v=2026
 import {A2_FACEPLATE,createA2FaceplateGeometry,createA2FaceplateSideGeometry} from './violet-faceplate.mjs';
 import {createBloomMotionCapabilities} from './violet-motion.mjs?v=20261109-coupled-surfaces-2';
 import {captureWebGLRegion,compareWebGLObservations,compareWithOpenCV} from './violet-observation.mjs';
-import {createCausalVisuals,createComputerExperience} from './causal-visuals.mjs';
+import {createCausalVisuals,createComputerExperience} from './causal-visuals.mjs?v=20261225-recorded-principles-1';
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function createGlowTexture(){
@@ -571,12 +571,14 @@ export async function createVioletEnvironment(canvas,{onObserved,onFailure,onAud
       const lift=smoothed.reduce((sum,point)=>sum+point.y,0)/smoothed.length;
       // Whole-presenter posture follows the established subject, not an independent loop.
       const mobile=canvas.clientWidth<=620, width=camera.right-camera.left,height=camera.top-camera.bottom;
-      const demonstration=!!(state.principleScene?.requested||state.experienceScene?.requested);
+      const ref=state.presentation.established?.request.reference;
+      const preparing=ref?.track==='after-name'&&(ref.cue===8||ref.cue===16);
+      const demonstration=!!(preparing||state.principleScene?.requested||state.experienceScene?.requested);
       const subject=state.presentation.established?.subject.id;
       const direct=subject==='violet'||subject==='visitor-identity';
-      const x=demonstration&&!mobile?-width*.25:0;
+      const x=demonstration&&!mobile?-width*.26:0;
       const y=demonstration&&mobile?height*.255:demonstration?height*.10:0;
-      const scale=demonstration?(mobile?.50:.66):direct?1.025:1;
+      const scale=demonstration?(mobile?.48:.60):direct?1.025:1;
       const targetTurn=demonstration&&!mobile?.12:0;
       const mix=reduced.matches?1:.12;
       character.position.x+=(x-character.position.x)*mix;
@@ -585,7 +587,7 @@ export async function createVioletEnvironment(canvas,{onObserved,onFailure,onAud
       character.rotation.z=(smoothed[1].y-smoothed[0].y)*.025;
       character.scale.setScalar(character.scale.x+(scale-character.scale.x)*mix);
       if(state.principleScene?.requested&&!causal)causal=createCausalVisuals(THREE,scene);
-      if(state.experienceScene?.requested&&!experienceVisual)experienceVisual=createComputerExperience(THREE,scene,main.material.map);
+      if(state.experienceScene?.requested&&!experienceVisual)experienceVisual=createComputerExperience(THREE,scene,main.material.map,rest);
       causal?.apply(state.principleScene);causal?.layout(camera,mobile);
       experienceVisual?.apply(state.experienceScene);experienceVisual?.layout(camera,mobile);
       // The reducer authorizes idle sculptural motion. Time supplies only
