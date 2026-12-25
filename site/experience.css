@@ -54,3 +54,9 @@
 @media(min-width:621px){#world{transform:translateY(-4svh)}}
 
 .principle-action{pointer-events:auto;color:#e9e7ff;background:#171d37;border:1px solid #68739a;border-radius:24px;padding:10px 22px;margin:4px auto;font-size:1rem;min-height:44px}.principle-action:hover{background:#252d4d}.principle-action[hidden],.principle-preparation[hidden]{display:none!important}.principle-preparation{color:#d4d1ee;font-size:.85rem;margin:5px auto}
+
+/* The longer explanation is readable without competing with the spatial scene.
+   Its scroll region remains operable when the available viewport is smaller. */
+.violet-caption{pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8a91b7 transparent}
+.violet-caption:focus-visible{outline:2px solid #9de8ff;outline-offset:2px}
+@media(min-width:621px){.environment[data-principle-scene-requested]:not([data-principle-scene-requested=""]) .visitor-dialogue{width:min(1120px,calc(100% - 48px))}.environment[data-principle-scene-requested]:not([data-principle-scene-requested=""]) .violet-caption{max-width:1080px;text-wrap:pretty}}
