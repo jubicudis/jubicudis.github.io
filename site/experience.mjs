@@ -1,4 +1,4 @@
-import {createOpeningStore,openingMessage,nameChoiceReady} from './opening-state.mjs?v=20261214-context-resume-1';
+import {createOpeningStore,nameChoiceReady} from './opening-state.mjs?v=20261225-observed-subject-1';
 import {VISITOR_NAME_SLOT} from './opening-script.mjs?v=20261108-name-slot-21';
 import {createVioletVoiceEngine} from './violet-voice.mjs?v=20261115-source-errors-30';
 import {resolveVioletOpeningAudio,validateHeartTimeline,cueAtObservedPosition,
@@ -13,6 +13,8 @@ import {createBrowserPiperAdapter,piperVoiceForLocale}
   from './violet-piper-multilingual.mjs?v=20261115-voices-catalogue-02';
 import {OPENING_TRACKS,VISITOR_NAME_SLOT as NAME_SLOT}
   from './opening-script.mjs?v=20261108-name-slot-21';
+
+import {establishedOpeningCaption} from './presentation-authority.mjs?v=20261225-observed-subject-1';
 
 const stage=document.getElementById('environment');
 const activate=document.getElementById('violet-activate');
@@ -464,7 +466,10 @@ function render(state,previous,event){
   dialogue.hidden=state.phase==='dormant';
   if(state.phase==='dormant')return;
   // Captions remain inside the shared presentation, not a separate chat UI.
-  caption.textContent=openingMessage(state);
+  stage.dataset.requestedSubject=state.presentation.subject?.id||'';
+  stage.dataset.establishedSubject=state.presentation.established?.subject.id||'';
+  stage.dataset.presentationRequestStatus=state.presentation.request?.status||'unrequested';
+  caption.textContent=establishedOpeningCaption(state);
   form.hidden=!nameChoiceReady(state);
 
 }

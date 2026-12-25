@@ -31,18 +31,23 @@ test('four body influences move independently within a coupled, deformable surfa
   assert.notEqual(solved[0].x,request[0].x);
   const geometry=new THREE.PlaneGeometry(6.65,4.71,88,64);
   const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial());
+  const centerGeometry=new THREE.PlaneGeometry(6.65,4.71,88,64);
+  const center=new THREE.Mesh(centerGeometry,new THREE.MeshBasicMaterial());
   const changes=[];
-  const rig=createBloomMotionCapabilities({structureSurface:mesh,artWidth:6.65,
+  const rig=createBloomMotionCapabilities({structureSurface:mesh,centerSurface:center,artWidth:6.65,
     artHeight:4.71,onActiveChange:v=>changes.push(v)});
   const original=Array.from(geometry.getAttribute('position').array);
+  const centerOriginal=Array.from(centerGeometry.getAttribute('position').array);
   assert.equal(rig.readRequested(),ZERO_BLOOM_MOTION);
   const result=rig.apply(request);
   assert.equal(result.active,true);
   assert.notDeepEqual(Array.from(geometry.getAttribute('position').array),original);
+  assert.notDeepEqual(Array.from(centerGeometry.getAttribute('position').array),centerOriginal);
   rig.reset();
   assert.deepEqual(Array.from(geometry.getAttribute('position').array),original);
+  assert.deepEqual(Array.from(centerGeometry.getAttribute('position').array),centerOriginal);
   assert.deepEqual(changes,[true,false]);
-  geometry.dispose();mesh.material.dispose();
+  geometry.dispose();mesh.material.dispose();centerGeometry.dispose();center.material.dispose();
 });
 test('site-owned WebGL observation reads pixels and separates request from observed change',()=>{
   let level=40;

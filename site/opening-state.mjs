@@ -4,6 +4,7 @@
 // can advance the presentation without a real audio playback observation.
 import {OPENING_TRACKS,VISITOR_NAME_SLOT,openingTrackForPhase,visibleOpeningSegment}
   from './opening-script.mjs';
+import {initialPresentationAuthority,reconcileOpeningPresentation} from './presentation-authority.mjs?v=20261225-observed-subject-1';
 
 // Four physical A2 structural influences are derived from actual observed
 // Heart sound energy, not an independent animation timer or page phase guess.
@@ -25,6 +26,7 @@ function ribbonFlowAt(elapsedMs,reducedMotion=false){
   ]);
 }
 export const initialState=Object.freeze({
+  presentation:initialPresentationAuthority,
   phase:'dormant',track:null,cueIndex:0,resumeCueIndex:null,visitorName:null,nameDecision:null,
   browserLocale:null,presentationLocale:null,languageStatus:'unobserved',
   localizedTracks:null,localizedNameLine:null,localizedAudioPositionMs:null,
@@ -458,17 +460,24 @@ export function reduceOpening(state,event){
     :next.speaking?(next.observedSpeechPose||'talk')
     :next.phase==='asking-name'?'ask':'rest';
   if(!phases.has(next.phase))throw new Error('Illegal opening phase');
-  const what={
-    dormant:'Violet', 'asking-name':'Violet and the optional visitor name',
-    welcome:'visitor acknowledgment',orientation:'TNOS and its related engineering',
-    presentation:'intended interface leading to the operating system'
-  };
+  // The same accepted transition establishes the semantic subject. Pending
+  // audio, idle frames and renderer activity cannot claim a new subject.
+  next.presentation=reconcileOpeningPresentation(state,next,event,cue=>
+    cue==='visitor-name'
+      ?(next.localizedNameLine||VISITOR_NAME_SLOT.text(next.visitorName))
+      :openingMessage({...next,cueIndex:cue,nameAudioPlaying:false,nameSeamHeld:false}));
+  const established=next.presentation.established;
+  const changed=established!==state.presentation.established;
   next.context=Object.freeze({
     who:next.nameDecision==='provided'?next.visitorName:'unidentified visitor',
-    what:what[next.phase],when,
+    what:established?.subject.description||state.context.what,
+    when:changed?when:state.context.when,
     where:'TNOS public presentation',
     why:'understand TNOS, Workbench and separate MCP server',
-    how:event.type,extent:next.phase+' / cue '+next.cueIndex
+    how:changed?event.type:state.context.how,
+    extent:established
+      ?established.request.reference.track+' / cue '+established.request.reference.cue
+      :'not started'
   });
   return Object.freeze(next);
 }

@@ -15,6 +15,8 @@ import {initialState,reduceOpening,openingMessage,nameChoiceReady}
   from '../site/opening-state.mjs';
 import {OPENING_TRACKS,VISITOR_NAME_SLOT,NAMED_VISITOR_SCRIPT} from '../site/opening-script.mjs';
 
+import {establishedOpeningCaption} from '../site/presentation-authority.mjs';
+
 const step=(state,type,data={})=>reduceOpening(state,{type,at:100,...data});
 function ready(){
   let state=step(initialState,'BROWSER_LANGUAGE_OBSERVED',{evidence:{
@@ -683,4 +685,47 @@ test('localized interruption at the name boundary re-establishes the seam before
   assert.equal(state.localizedCompletedCue,7);
   assert.equal(state.nameAudioCompleted,true);
   assert.equal(state.nameInsertionStatus,'completed');
+});
+
+test('presentation subjects follow observed audio, not pending requests or idle drawing',()=>{
+  let s=step(ready(),'ACTIVATE');
+  assert.equal(s.presentation.subject.id,'violet');
+  assert.equal(s.presentation.established,null);
+  assert.equal(establishedOpeningCaption(s),'');
+  assert.equal(s.presentation.request.status,'requested');
+  s=step(s,'SPEECH_STARTED',{token:s.speechToken});
+  assert.equal(s.presentation.established,null);
+  s=progress(s,0,100);
+  assert.equal(s.presentation.established.subject.id,'violet');
+  assert.equal(establishedOpeningCaption(s),"Hello, I'm Violet.");
+  const first=s.presentation.established;
+  s=step(s,'IDLE_FRAME_OBSERVED',{evidence:{type:'observed-animation-frame',elapsedMs:500}});
+  assert.equal(s.presentation.established,first);
+  s=progress(s,2,14500);
+  assert.equal(s.presentation.established.subject.id,'public-introduction');
+  s=step(s,'SPEECH_INTERRUPTED',{token:s.speechToken});
+  const before=s.presentation.established;
+  assert.equal(s.presentation.request.status,'interrupted');
+  const oldToken=s.speechToken;
+  s=step(s,'RESUME_SPEECH');
+  assert.equal(s.presentation.established,before);
+  assert.equal(s.presentation.request.status,'requested');
+  assert.equal(progress(s,3,22000,oldToken),s);
+  s=step(s,'SPEECH_STARTED',{token:s.speechToken});
+  s=progress(s,2,14500);
+  assert.equal(s.presentation.established.request.reference.speechToken,s.speechToken);
+  s=progress(s,3,21000);
+  s=step(s,'SPEECH_ENDED',{token:s.speechToken});
+  assert.equal(s.presentation.established.evidence.audio.type,'audio-completion-observed');
+  s=step(s,'SKIP_NAME');
+  assert.equal(establishedOpeningCaption(s),'');
+  assert.equal(s.presentation.subject.id,'visitor-identity');
+  assert.equal(s.presentation.established.request.reference.track,'asking-name');
+  s=step(s,'SPEECH_STARTED',{token:s.speechToken});
+  s=progress(s,4,37000);
+  assert.equal(s.presentation.established.subject.id,'workbench');
+  const workbench=s.presentation.established;
+  s=progress(s,5,46000);
+  assert.notEqual(s.presentation.established,workbench);
+  assert.equal(s.presentation.established.subject.id,'mcp-server');
 });

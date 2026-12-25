@@ -17,7 +17,7 @@ assert.equal(response?.ok,true,'Static website must serve its index');
 const browserName=process.env.VIOLET_BROWSER||'chromium';
 const browser=browserName==='webkit'
   ?await webkit.launch({headless:true})
-  :await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader']});
+  :await chromium.launch({headless:true,...(process.env.VIOLET_CHROMIUM_PATH?{executablePath:process.env.VIOLET_CHROMIUM_PATH}:{}),args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader']});
 try{
   for(const [label,width,height,named] of [
     ['desktop',1440,900,false],['mobile',390,844,false]
@@ -130,7 +130,7 @@ try{
       [200,206].includes(response.status()),{timeout:15000});
     await page.locator('#violet-activate').click();
     await greetingMedia;
-    assert.equal(await page.locator('#violet-caption').innerText(),"Hello, I'm Violet.");
+    await page.waitForFunction(()=>document.querySelector("#environment").dataset.establishedSubject==="violet" && document.querySelector("#violet-caption").textContent==="Hello, I\x27m Violet.",null,{timeout:12000});
     assert.equal(await page.locator('#name-form').isVisible(),false,
       'the visitor is not asked for a name before Violet has explained her role');
     await page.screenshot({path:'artifacts/'+label+'-greeting.png'});
@@ -147,6 +147,7 @@ try{
     assert.match(await page.locator('#violet-caption').innerText(),
       /may I ask what to call you\?/);
     assert.equal(await page.locator('#name-form').isVisible(),true);
+    assert.equal(await page.locator('#environment').getAttribute('data-established-subject'),'visitor-identity');
     await page.screenshot({path:'artifacts/'+label+'-name-question.png'});
 
     const afterMedia=page.waitForResponse(response=>
@@ -155,12 +156,10 @@ try{
     if(named){
       await page.locator('#visitor-name').fill('Morgan');
       await page.locator('#name-confirm').click();
-      assert.match(await page.locator('#violet-caption').innerText(),
-        /^Welcome\. I'm glad you're here\./);
+      await page.waitForFunction(()=>document.querySelector('#violet-caption').textContent.startsWith('Welcome.'),null,{timeout:12000});
     }else{
       await page.locator('#name-skip').click();
-      assert.match(await page.locator('#violet-caption').innerText(),
-        /^Welcome\. I'm glad you're here\./);
+      await page.waitForFunction(()=>document.querySelector('#violet-caption').textContent.startsWith('Welcome.'),null,{timeout:12000});
     }
     await afterMedia;
     assert.equal(await page.locator('#name-form').isVisible(),false);
@@ -184,6 +183,7 @@ try{
     assert.equal(await page.locator('#violet-caption').innerText(),
       'Because the real difference begins with the operating system itself.');
     assert.equal(await page.locator('#audio-failure').isVisible(),false);
+    assert.equal(await page.locator('#environment').getAttribute('data-established-subject'),'native-tnos-architecture');
     assert.equal(await page.evaluate(()=>window.__unexpectedBrowserTTS),0);
     assert.equal(await page.evaluate(()=>window.__heartAudioSessions.length),1,
       'all prerecorded Heart segments must reuse the visitor-authorized media element');

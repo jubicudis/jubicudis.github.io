@@ -262,12 +262,19 @@ test('one gesture-authorized Heart player serves authored, generated, and contin
 test('visitor-name handoff keeps the same media player and narration token without false interruption',()=>{
   const instances=[],events=[];
   class Playback{
-    constructor(){this.handlers={};this.src='';this.currentTime=0;this.paused=true;this.ended=false;this.readyState=1;instances.push(this);}
+    constructor(){this.handlers={};this._src='';this.currentTime=0;this.paused=true;this.ended=false;this.readyState=0;instances.push(this);}
+    set src(value){this._src=value;this.paused=true;this.ended=false;this.readyState=0;this.currentTime=0;}
+    get src(){return this._src;}
     addEventListener(type,handler){this.handlers[type]=handler;}
     play(){this.paused=false;return Promise.resolve();}
     pause(){this.paused=true;}
-    removeAttribute(){}load(){}
-    fire(type){this.handlers[type]?.();}
+    removeAttribute(){}load(){this.readyState=0;this.paused=true;}
+    fire(type){
+      if(type==='playing'){this.paused=false;this.ended=false;}
+      if(type==='ended'){this.paused=true;this.ended=true;}
+      if(type==='loadedmetadata')this.readyState=1;
+      this.handlers[type]?.();
+    }
   }
   const originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL;
   URL.createObjectURL=()=> 'blob:https://jubicudis.github.io/name';
@@ -286,7 +293,7 @@ test('visitor-name handoff keeps the same media player and narration token witho
     engine.playGenerated({wav:new ArrayBuffer(80),token,insertAfterAuthored:true,
       emit,onEnded:()=>{
         engine.playAuthored({src:'/site/audio/violet-heart-after-name.mp3',
-          token,startAtMs:62000,continueAfterGenerated:true,emit});
+          token,startAtMs:62352,continueAfterGenerated:true,emit});
       }});
     audio.fire('playing');
     audio.fire('ended');
@@ -297,7 +304,7 @@ test('visitor-name handoff keeps the same media player and narration token witho
     audio.fire('loadedmetadata');
     assert.equal(audio.paused,false,
       'metadata-qualified seek precedes continuation playback');
-    assert.equal(audio.currentTime,62);
+    assert.equal(audio.currentTime,62.352);
     assert.equal(events.includes('SPEECH_INTERRUPTED'),false,
       'source handoff is not a new visitor command or an interruption');
     audio.fire('playing');

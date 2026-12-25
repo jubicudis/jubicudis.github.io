@@ -50,6 +50,7 @@ test('visitor name is inserted after translation and never sent through the mode
 
 test('localized approved script is authorized by the reducer and shown in captions',async()=>{
   const {initialState,reduceOpening,openingMessage}=await import('../site/opening-state.mjs');
+  const {establishedOpeningCaption}=await import('../site/presentation-authority.mjs');
   const dispatch=(state,type,extra={})=>reduceOpening(state,{type,at:100,...extra});
   let state=dispatch(initialState,'BROWSER_LANGUAGE_OBSERVED',{evidence:{
     type:'browser-language-observed',locale:'es-VE'
@@ -77,6 +78,10 @@ test('localized approved script is authorized by the reducer and shown in captio
     type:'localized-pcm-clock-observed',playing:true,elapsedMs:20,level:130
   }});
   assert.equal(state.observedSpeechPose,'viseme-open');
+  assert.ok(state.bloomMotion.every(p=>p.x===0&&p.y===0),
+    'actual PCM drives the face; an idle frame separately establishes body flow');
+  assert.equal(establishedOpeningCaption(state),'');
+  state=dispatch(state,'IDLE_FRAME_OBSERVED',{evidence:{type:'observed-animation-frame',elapsedMs:500}});
   assert.ok(state.bloomMotion.some(p=>p.x!==0));
   state=dispatch(state,'LOCALIZED_CUE_OBSERVED',{token,evidence:{
     type:'localized-pcm-cue-playing',cueIndex:0
@@ -89,6 +94,8 @@ test('localized approved script is authorized by the reducer and shown in captio
     type:'localized-pcm-cue-playing',cueIndex:1
   }});
   assert.equal(openingMessage(state),'ES: '+OPENING_TRACKS['asking-name'][1].text);
+  assert.equal(establishedOpeningCaption(state),'ES: '+OPENING_TRACKS['asking-name'][1].text);
+  assert.equal(state.presentation.established.subject.id,'violet');
 });
 
 test('configured translation engine failure is not replaced with a second engine',async()=>{
