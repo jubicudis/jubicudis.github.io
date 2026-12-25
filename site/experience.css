@@ -52,3 +52,5 @@
 }
 @media(prefers-reduced-motion:reduce){.enter-name,.name-entry{transition:none}}
 @media(min-width:621px){#world{transform:translateY(-4svh)}}
+
+.principle-action{pointer-events:auto;color:#e9e7ff;background:#171d37;border:1px solid #68739a;border-radius:24px;padding:10px 22px;margin:4px auto;font-size:1rem;min-height:44px}.principle-action:hover{background:#252d4d}.principle-action[hidden],.principle-preparation[hidden]{display:none!important}.principle-preparation{color:#d4d1ee;font-size:.85rem;margin:5px auto}

@@ -1,9 +1,9 @@
-import {createOpeningStore,nameChoiceReady} from './opening-state.mjs?v=20261225-live-authority-1';
+import {createOpeningStore,nameChoiceReady} from './opening-state.mjs?v=20261225-context-continuation-1';
 import {VISITOR_NAME_SLOT} from './opening-script.mjs?v=20261108-name-slot-21';
 import {createVioletVoiceEngine} from './violet-voice.mjs?v=20261115-source-errors-30';
 import {resolveVioletOpeningAudio,validateHeartTimeline,cueAtObservedPosition,
   VIOLET_TIMELINE_URL,VIOLET_HEART_CONTINUATION} from './violet-selected-voice.mjs?v=20261106-name-05';
-import {synthesizeHeartName,sampleGeneratedViseme} from './violet-dynamic-name.mjs?v=20261109-kokoro-singlethread-01';
+import {synthesizeHeartName,synthesizeHeartText,sampleGeneratedViseme} from './violet-dynamic-name.mjs?v=20261225-context-continuation-1';
 import {HEART_ENVELOPE_URL,validateHeartEnvelope,sampleMeasuredHeartEnvelope}
   from './violet-heart-envelope.mjs';
 
@@ -14,8 +14,9 @@ import {createBrowserPiperAdapter,piperVoiceForLocale}
 import {OPENING_TRACKS,VISITOR_NAME_SLOT as NAME_SLOT}
   from './opening-script.mjs?v=20261108-name-slot-21';
 
-import {establishedOpeningCaption} from './presentation-authority.mjs?v=20261225-live-authority-1';
+import {establishedOpeningCaption} from './presentation-authority.mjs?v=20261225-context-continuation-1';
 
+import {PRINCIPLES,principleAction} from './causal-presentation.mjs';
 const stage=document.getElementById('environment');
 const activate=document.getElementById('violet-activate');
 const dialogue=document.getElementById('visitor-dialogue');
@@ -25,6 +26,9 @@ const nameInput=document.getElementById('visitor-name');
 const skip=document.getElementById('name-skip');
 const failure=document.getElementById('render-failure');
 const audioFailure=document.getElementById('audio-failure');
+const principleControl=document.getElementById('principle-action');
+const preparation=document.getElementById('principle-preparation');
+let translatedPrinciples=null;
 let scene=null,timeline=null,envelope=null,narrationLoadFailure=null,activeNameAudio=null;
 let preparedName=null,nameSynthesisError=null,pendingNameBoundary=null;
 let localizedPresentation=null,localizedAdapter=null,localizedFailure=null;
@@ -44,10 +48,13 @@ function authorizedSpeech(token){
     state.languageStatus==='qualified'&&!document.hidden;
 }
 function runAuthorizedEffects(state,previous,event){
+  if(state.principleScene.delivery==='preparing-speech'&&
+     (previous?.principleScene.delivery!=='preparing-speech'||previous?.speechStatus==='failed'))preparePrinciple(state);
   scene?.setInferenceMode?.(state.inferenceStatus==='active');
   if(previous?.speechToken!==state.speechToken&&
      state.speechStatus==='pending'&&authorizedSpeech(state.speechToken)){
-    beginSpeech(state);
+    if(state.track==='principles')playPrinciple(state);
+    else beginSpeech(state);
   }
   if(['failed','unavailable','interrupted','completed'].includes(state.speechStatus)&&
      previous?.speechStatus!==state.speechStatus){
@@ -63,6 +70,38 @@ const canonicalBrowserLocale=observedBrowserLocale.split('@')[0].replace(/_/g,'-
 store.dispatch({type:'BROWSER_LANGUAGE_OBSERVED',
   evidence:{type:'browser-language-observed',locale:canonicalBrowserLocale}});
 const voice=createVioletVoiceEngine();
+
+function preparePrinciple(state){
+  const p=state.principleScene,localized=state.browserLocale?.split('-')[0]!=='en';
+  const line=localized?translatedPrinciples?.[p.cue]:PRINCIPLES[p.cue];
+  if(!line){store.dispatch({type:'PRINCIPLE_TEXT_FAILED',generation:p.generation,reason:'Localized continuation is unavailable'});return;}
+  store.dispatch({type:'PRINCIPLE_TEXT_READY',generation:p.generation,text:line.text,action:line.action});
+}
+async function playPrinciple(state){
+  const token=state.speechToken,kind=state.browserLocale?.split('-')[0]==='en'?'heart':'piper';
+  try{
+    const generated=kind==='heart'?await synthesizeHeartText(state.principleScene.text):await localizedAdapter.synthesize(state.principleScene.text);
+    if(!authorizedSpeech(token))return;
+    const onPosition=observation=>{
+      if(!authorizedSpeech(token)||observation?.source!=='observed-generated-'+kind+'-audio'||!observation.playing)return;
+      const start=Math.min(generated.pcm.length-1,Math.floor(observation.elapsedMs*generated.sampleRate/1000));
+      const end=Math.min(generated.pcm.length,start+Math.max(1,Math.floor(generated.sampleRate*.02)));
+      let sum=0;for(let i=start;i<end;i++)sum+=generated.pcm[i]*generated.pcm[i];
+      const level=Math.min(255,Math.round(Math.sqrt(sum/(end-start))*255));
+      store.dispatch({type:'PRINCIPLE_AUDIO_FRAME',token,evidence:observation,level});
+    };
+    localizedFrameObserver=onPosition;
+    voice.playGenerated({wav:generated.wav,token,sourceKind:kind,onPosition,
+      emit:event=>{
+        if(!authorizedSpeech(token))return;
+        if(event.type==='SPEECH_STARTED')store.dispatch({type:'PRINCIPLE_SPEECH_STARTED',token,source:'observed-generated-'+kind+'-audio'});
+        else if(['SPEECH_INTERRUPTED','SPEECH_FAILED','SPEECH_UNAVAILABLE'].includes(event.type))store.dispatch(event);
+      },
+      onEnded:()=>{if(authorizedSpeech(token))store.dispatch({type:'PRINCIPLE_SPEECH_ENDED',token,evidence:{type:'principle-media-ended',kind,assetId:'generated-'+kind+':'+token}});}
+    });
+  }catch(error){if(authorizedSpeech(token))store.dispatch({type:'SPEECH_FAILED',token,reason:String(error?.message||error)});}
+}
+
 
 async function playLocalizedTrack(state){
   const token=state.speechToken,track=state.track;
@@ -469,8 +508,17 @@ function render(state,previous,event){
   stage.dataset.requestedSubject=state.presentation.subject?.id||'';
   stage.dataset.establishedSubject=state.presentation.established?.subject.id||'';
   stage.dataset.presentationRequestStatus=state.presentation.request?.status||'unrequested';
+  stage.dataset.experienceSceneRequested=state.experienceScene.requested||'';
+  stage.dataset.experienceSceneObserved=state.experienceScene.observed?.pose||'';
+  stage.dataset.principleSceneRequested=state.principleScene.requested||'';
+  stage.dataset.principleSceneObserved=state.principleScene.observed?.scene||'';
+  stage.dataset.principleDelivery=state.principleScene.delivery||'';
   caption.textContent=establishedOpeningCaption(state);
   form.hidden=!nameChoiceReady(state);
+  principleControl.hidden=!(state.track==='principles'&&state.speechStatus==='completed'&&principleAction(state));
+  if(!principleControl.hidden)principleControl.textContent=state.principleScene.action;
+  preparation.hidden=!(state.principleScene.requested&&((state.principleScene.delivery==='awaiting-observation'||state.principleScene.delivery==='preparing-speech'||state.speechStatus==='pending')&&!speechFailed));
+  if(!preparation.hidden)preparation.textContent=state.principleScene.delivery==='awaiting-observation'?'': 'Violet is preparing the next explanation…';
 
 }
 activate.addEventListener('click',()=>{
@@ -491,6 +539,7 @@ form.addEventListener('submit',event=>{
 skip.addEventListener('click',()=>{
   store.dispatch({type:'SKIP_NAME'});
 });
+principleControl.addEventListener('click',()=>store.dispatch({type:'PRINCIPLE_ACTION',generation:store.getState().principleScene.generation}));
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)return;
   const current=store.getState();
@@ -539,6 +588,9 @@ const localizedReady=(async()=>{
     let presentation;
     try {
       presentation=await localizeApprovedOpening(OPENING_TRACKS,NAME_SLOT,translator);
+      translatedPrinciples=[];
+      for(const line of PRINCIPLES)translatedPrinciples.push(Object.freeze({text:await translator.translate(line.text),action:line.action?await translator.translate(line.action):null}));
+      translatedPrinciples=Object.freeze(translatedPrinciples);
     } finally {
       await translator.dispose?.();
     }
@@ -570,12 +622,14 @@ const localizedReady=(async()=>{
 })();
 store.dispatch({type:'RENDER_STARTED'});
 try{
-  const {createVioletEnvironment}=await import('./violet-environment.mjs?v=20261115-state-gated-animation-33');
+  const {createVioletEnvironment}=await import('./violet-environment.mjs?v=20261225-context-continuation-1');
   scene=await createVioletEnvironment(document.getElementById('world'),{
     onObserved:evidence=>store.dispatch({type:'RENDER_OBSERVED',evidence}),
     onFailure:error=>store.dispatch({type:'RENDER_FAILED',reason:error.message||String(error)}),
     onAudioFrame:observeSpeechFrame,
-    onAnimationFrame:evidence=>store.dispatch({type:'IDLE_FRAME_OBSERVED',evidence})
+    onAnimationFrame:evidence=>store.dispatch({type:'IDLE_FRAME_OBSERVED',evidence}),
+    onPrincipleObserved:evidence=>store.dispatch({type:'PRINCIPLE_SCENE_OBSERVED',evidence}),
+    onExperienceObserved:evidence=>store.dispatch({type:'EXPERIENCE_SCENE_OBSERVED',evidence})
   });
   scene.update(store.getState());
 }catch(error){

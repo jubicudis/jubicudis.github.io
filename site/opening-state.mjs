@@ -4,7 +4,8 @@
 // can advance the presentation without a real audio playback observation.
 import {OPENING_TRACKS,VISITOR_NAME_SLOT,openingTrackForPhase,visibleOpeningSegment}
   from './opening-script.mjs';
-import {initialPresentationAuthority,reconcileOpeningPresentation} from './presentation-authority.mjs?v=20261225-live-authority-1';
+import {initialPresentationAuthority,reconcileOpeningPresentation} from './presentation-authority.mjs?v=20261225-context-continuation-1';
+import {PRINCIPLES,initialPrincipleScene,requestPrincipleScene,admitPrincipleScene,principleAction} from './causal-presentation.mjs';
 
 // Four physical A2 structural influences are derived from actual observed
 // Heart sound energy, not an independent animation timer or page phase guess.
@@ -27,6 +28,8 @@ function ribbonFlowAt(elapsedMs,reducedMotion=false){
 }
 export const initialState=Object.freeze({
   presentation:initialPresentationAuthority,
+  principleScene:initialPrincipleScene,
+  experienceScene:Object.freeze({requested:null,observed:null,generation:0}),
   phase:'dormant',track:null,cueIndex:0,resumeCueIndex:null,visitorName:null,nameDecision:null,
   browserLocale:null,presentationLocale:null,languageStatus:'unobserved',
   localizedTracks:null,localizedNameLine:null,localizedAudioPositionMs:null,
@@ -48,6 +51,7 @@ const finalSpeechStatuses=new Set(['completed','unavailable','failed','interrupt
 
 export function openingMessage(state){
   if(state.phase==='dormant')return '';
+  if(state.track==='principles')return state.principleScene.text||'';
   const track=state.track||openingTrackForPhase(state.phase);
   if(state.nameAudioPlaying&&state.nameDecision==='provided')
     return state.localizedNameLine||VISITOR_NAME_SLOT.text(state.visitorName);
@@ -69,6 +73,60 @@ export function reduceOpening(state,event){
   const when=Number.isFinite(event.at)?event.at:null;
   let patch=null;
   switch(event.type){
+    case 'EXPERIENCE_SCENE_OBSERVED': {
+      const p=state.experienceScene,e=event.evidence;
+      if(e?.type==='experience-scene-observed'&&e.generation===p.generation&&e.pose===p.requested&&
+        e.personDrawn===true&&e.computerDrawn===true&&e.screenDrawn===true&&
+        Array.isArray(e.pixel)&&e.pixel.length===3&&e.pixel.every(x=>Number.isInteger(x)&&x>=0&&x<=255)&&
+        (p.requested==='power-contact'?e.pixel.every(x=>x===0)&&e.contact===true:e.pixel.some(x=>x>0)))
+        patch={experienceScene:Object.freeze({...p,observed:Object.freeze({...e,pixel:Object.freeze([...e.pixel])})})};
+      break;
+    }
+    case 'PRINCIPLE_SCENE_OBSERVED': {
+      const p=admitPrincipleScene(state.principleScene,event.evidence);
+      if(p!==state.principleScene)patch={principleScene:p,track:'principles',cueIndex:p.cue,
+        phase:'presentation',speaking:false,speechStatus:'completed'};
+      break;
+    }
+    case 'PRINCIPLE_TEXT_READY':
+      if(state.track==='principles'&&state.principleScene.delivery==='preparing-speech'&&
+        event.generation===state.principleScene.generation&&typeof event.text==='string'&&event.text.trim()&&
+        (PRINCIPLES[state.principleScene.cue].action===null?event.action===null:typeof event.action==='string'&&event.action.trim()))
+        patch={principleScene:Object.freeze({...state.principleScene,text:event.text,action:event.action,delivery:'requested-speech'}),
+          speaking:false,speechStatus:'pending',speechToken:state.speechToken+1,speechFailureReason:null,
+          observedSpeechPose:null,observedAudioLevel:0,localizedAudioPositionMs:null};
+      break;
+    case 'PRINCIPLE_TEXT_FAILED':
+      if(state.track==='principles'&&state.principleScene.delivery==='preparing-speech'&&event.generation===state.principleScene.generation)
+        patch={speechStatus:'failed',speechFailureReason:String(event.reason||'Continuation narration unavailable')};
+      break;
+    case 'PRINCIPLE_SPEECH_STARTED':
+      if(state.track==='principles'&&state.speechStatus==='pending'&&event.token===state.speechToken&&
+        ['observed-generated-heart-audio','observed-generated-piper-audio'].includes(event.source))
+        patch={speaking:true,speechStatus:'speaking',principleScene:Object.freeze({...state.principleScene,delivery:'speaking'})};
+      break;
+    case 'PRINCIPLE_AUDIO_FRAME':
+      if(state.track==='principles'&&state.speaking&&event.token===state.speechToken&&event.evidence?.playing===true&&
+        ['observed-generated-heart-audio','observed-generated-piper-audio'].includes(event.evidence.source)&&
+        Number.isFinite(event.evidence.elapsedMs)&&event.evidence.elapsedMs>=0&&
+        (state.localizedAudioPositionMs===null||event.evidence.elapsedMs>=state.localizedAudioPositionMs)&&
+        Number.isInteger(event.level)&&event.level>=0&&event.level<=255)
+        patch={localizedAudioPositionMs:event.evidence.elapsedMs,observedAudioLevel:event.level,observedSpeechPose:event.level>20?'viseme-open':'viseme-closed'};
+      break;
+    case 'PRINCIPLE_SPEECH_ENDED':
+      if(state.track==='principles'&&state.speaking&&event.token===state.speechToken&&
+        event.evidence?.type==='principle-media-ended'&&event.evidence.assetId===('generated-'+event.evidence.kind+':'+event.token)&&
+        ['heart','piper'].includes(event.evidence.kind))
+        patch={speaking:false,speechStatus:'completed',observedSpeechPose:null,observedAudioLevel:0,
+          principleScene:Object.freeze({...state.principleScene,delivery:'spoken'})};
+      break;
+    case 'PRINCIPLE_ACTION':
+      if(state.track==='principles'&&state.speechStatus==='completed'&&principleAction(state)&&
+         event.generation===state.principleScene.generation){
+        const next=PRINCIPLES[state.principleScene.cue].next;
+        if(next!==null)patch={principleScene:requestPrincipleScene(state.principleScene,next)};
+      }
+      break;
     case 'INFERENCE_STARTED':
       if(event.token===state.speechToken&&state.nameDecision==='provided'&&
          state.nameSynthesisStatus==='generating'&&state.inferenceStatus==='idle')
@@ -202,6 +260,12 @@ export function reduceOpening(state,event){
           nameSynthesisStatus:'not-requested',nameInsertionStatus:'not-requested',nameSlotObserved:false,nameSeamHeld:false,authoredAudioEnded:false};
       break;
     case 'RETRY_SPEECH':
+      if(state.track==='principles'&&['failed','unavailable'].includes(state.speechStatus)&&state.renderStatus==='observed'){
+        const p=state.principleScene;
+        patch=p.text?{speechStatus:'pending',speechToken:state.speechToken+1,speechFailureReason:null,localizedAudioPositionMs:null,principleScene:Object.freeze({...p,delivery:'requested-speech'})}:
+          {speechStatus:'completed',speechFailureReason:null,principleScene:Object.freeze({...p,delivery:'preparing-speech'})};
+        break;
+      }
       // A visitor gesture authorizes replay of the same approved track.
       // No automatic retry invents an observed outcome or bypasses WebKit.
       if(['failed','unavailable'].includes(state.speechStatus)&&
@@ -221,6 +285,10 @@ export function reduceOpening(state,event){
       }
       break;
     case 'RESUME_SPEECH':
+      if(state.track==='principles'&&state.speechStatus==='interrupted'&&state.renderStatus==='observed'&&state.principleScene.text){
+        patch={speechStatus:'pending',speechToken:state.speechToken+1,speechFailureReason:null,localizedAudioPositionMs:null,
+          principleScene:Object.freeze({...state.principleScene,delivery:'requested-speech'})};break;
+      }
       // A visitor gesture resumes an interrupted, not a failed, delivery.
       // The last established subject is retained; a fresh token requires
       // real playback evidence. Replay a paragraph rather than inventing
@@ -424,7 +492,8 @@ export function reduceOpening(state,event){
         const last=segments.length-1;
         patch={speaking:false,speechStatus:'completed',
           observedSpeechPose:null,cueIndex:last,
-          phase:segments[last].phase};
+          phase:segments[last].phase,
+          ...(state.track==='after-name'&&!state.principleScene.requested?{principleScene:requestPrincipleScene(state.principleScene,0)}:{})};
       }
       break;
     case 'SPEECH_FAILED':
@@ -463,11 +532,21 @@ export function reduceOpening(state,event){
   // The same accepted transition establishes the semantic subject. Pending
   // audio, idle frames and renderer activity cannot claim a new subject.
   next.presentation=reconcileOpeningPresentation(state,next,event,cue=>
-    cue==='visitor-name'
+    next.track==='principles'?next.principleScene.text||'':cue==='visitor-name'
       ?(next.localizedNameLine||VISITOR_NAME_SLOT.text(next.visitorName))
       :openingMessage({...next,cueIndex:cue,nameAudioPlaying:false,nameSeamHeld:false}));
   const established=next.presentation.established;
   const changed=established!==state.presentation.established;
+  // A subject established by the actual approved audio can request a visual
+  // pose. A drawn contact precedes the illuminated interface; a later audio
+  // cue alone cannot establish the power response.
+  const visual=next.experienceScene,ref=established?.request.reference;
+  let pose=visual.requested;
+  if(ref?.track==='after-name'&&Number.isInteger(ref.cue)&&ref.cue>=9&&ref.cue<=13){
+    if(!pose)pose='power-contact';
+    if(ref.cue>=10&&visual.observed?.pose==='power-contact'&&visual.observed.generation===visual.generation)pose='welcoming';
+  }else if(ref?.track==='after-name'&&Number.isInteger(ref.cue)&&ref.cue>=14||next.principleScene.requested)pose=null;
+  if(pose!==visual.requested)next.experienceScene=Object.freeze({...visual,requested:pose,generation:visual.generation+1});
   next.context=Object.freeze({
     who:next.nameDecision==='provided'?next.visitorName:'unidentified visitor',
     what:established?.subject.description||state.context.what,

@@ -8,6 +8,7 @@ import {createVioletAppearanceCapabilities} from './violet-appearance.mjs?v=2026
 import {A2_FACEPLATE,createA2FaceplateGeometry,createA2FaceplateSideGeometry} from './violet-faceplate.mjs';
 import {createBloomMotionCapabilities} from './violet-motion.mjs?v=20261109-coupled-surfaces-2';
 import {captureWebGLRegion,compareWebGLObservations,compareWithOpenCV} from './violet-observation.mjs';
+import {createCausalVisuals,createComputerExperience} from './causal-visuals.mjs';
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function createGlowTexture(){
@@ -223,7 +224,7 @@ function observedFrame(renderer,canvas){
     return {type:'webgl-pixel-observed',drawCalls:renderer.info.render.calls,nonBackgroundPixel:true};
   return null;
 }
-export async function createVioletEnvironment(canvas,{onObserved,onFailure,onAudioFrame,onAnimationFrame}={}){
+export async function createVioletEnvironment(canvas,{onObserved,onFailure,onAudioFrame,onAnimationFrame,onPrincipleObserved,onExperienceObserved}={}){
   let renderer;
   try{
     if(!canvas||!(canvas instanceof HTMLCanvasElement))throw new Error('Required Violet WebGL canvas is missing');
@@ -275,12 +276,14 @@ export async function createVioletEnvironment(canvas,{onObserved,onFailure,onAud
     const camera=new THREE.OrthographicCamera(-4,4,4,-4,.1,50);
     camera.position.set(0,0,8);camera.lookAt(0,0,0);
     const backgroundGroup=addBackground(scene);
+    let causal=null,experienceVisual=null;
     const character=new THREE.Group();scene.add(character);
     const artWidth=6.65,artHeight=artWidth*art.naturalHeight/art.naturalWidth;
     const main=new THREE.Mesh(new THREE.PlaneGeometry(artWidth,artHeight),new THREE.MeshBasicMaterial({
       map:textureFromImage(art),transparent:true,depthWrite:false,toneMapped:false,side:THREE.DoubleSide
     }));
     character.add(main);
+
     // Preserve approved A2 body and lighting while lifting the source faceplate
     // into a real curved surface; speech expressions conform to its geometry.
     const artPixelToWorld=artWidth/art.naturalWidth;
@@ -566,9 +569,25 @@ export async function createVioletEnvironment(canvas,{onObserved,onFailure,onAud
       // field as its ribbons and faceplate. Independent sine-driven floating
       // and rocking made its movement disagree with the observed state.
       const lift=smoothed.reduce((sum,point)=>sum+point.y,0)/smoothed.length;
-      character.position.y=lift*.12;
+      // Whole-presenter posture follows the established subject, not an independent loop.
+      const mobile=canvas.clientWidth<=620, width=camera.right-camera.left,height=camera.top-camera.bottom;
+      const demonstration=!!(state.principleScene?.requested||state.experienceScene?.requested);
+      const subject=state.presentation.established?.subject.id;
+      const direct=subject==='violet'||subject==='visitor-identity';
+      const x=demonstration&&!mobile?-width*.25:0;
+      const y=demonstration&&mobile?height*.255:demonstration?height*.10:0;
+      const scale=demonstration?(mobile?.50:.66):direct?1.025:1;
+      const targetTurn=demonstration&&!mobile?.12:0;
+      const mix=reduced.matches?1:.12;
+      character.position.x+=(x-character.position.x)*mix;
+      character.position.y+=(y+lift*.12-character.position.y)*mix;
+      character.rotation.y+=(targetTurn-character.rotation.y)*mix;
       character.rotation.z=(smoothed[1].y-smoothed[0].y)*.025;
-      character.scale.setScalar(1);
+      character.scale.setScalar(character.scale.x+(scale-character.scale.x)*mix);
+      if(state.principleScene?.requested&&!causal)causal=createCausalVisuals(THREE,scene);
+      if(state.experienceScene?.requested&&!experienceVisual)experienceVisual=createComputerExperience(THREE,scene,main.material.map);
+      causal?.apply(state.principleScene);causal?.layout(camera,mobile);
+      experienceVisual?.apply(state.experienceScene);experienceVisual?.layout(camera,mobile);
       // The reducer authorizes idle sculptural motion. Time supplies only
       // the physical animation phase, not the choice of presentation mode.
       // During Heart playback the rig follows observed acoustic energy.
@@ -634,6 +653,10 @@ export async function createVioletEnvironment(canvas,{onObserved,onFailure,onAud
         }
       }else expressionBlend.visible=false;
       renderer.render(scene,camera);frameCount++;
+      const experienceEvidence=experienceVisual?.observe(renderer,canvas,camera);
+      if(experienceEvidence)onExperienceObserved?.(experienceEvidence);
+      const principleEvidence=causal?.observe(renderer,canvas,camera);
+      if(principleEvidence)onPrincipleObserved?.(principleEvidence);
       for(const observation of pendingObservations.splice(0)){
         try{observation.resolve(captureWebGLRegion({
           renderer,canvas,...observation.options

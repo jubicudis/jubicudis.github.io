@@ -89,6 +89,7 @@ const subjects=immutable({
 });
 function openingSubject(track,cue){
   if(cue==='visitor-name')return visitor;
+  if(track==='principles')return immutable({id:'established-possibilities',description:'Established prerequisites and available relational information',product:'native-tnos',sourceRef:'causal-presentation.mjs:inventor-principles'});
   const found=subjects[track]?.[cue];
   if(!found)throw new RangeError('Approved opening subject is unavailable');
   return found;
@@ -110,6 +111,7 @@ function cueRequest(p,opening,cue,caption){
 export function reconcileOpeningPresentation(previous,next,event,messageForCue){
   let p=previous.presentation||initialPresentationAuthority;
   if(!next.track)return p;
+  if(next.track==='principles'&&!next.principleScene.text)return p;
   const cue=next.resumeCueIndex??next.cueIndex;
   if(next.speechToken!==previous.speechToken){
     p=cueRequest(p,next,cue,messageForCue(cue));
@@ -122,7 +124,11 @@ export function reconcileOpeningPresentation(previous,next,event,messageForCue){
     return p.request?immutable({...p,request:immutable({...p.request,status:next.speechStatus})}):p;
   }
   let observedCue,source,ended=false;
-  if(event.type==='SPEECH_CUE_OBSERVED'){
+  if(event.type==='PRINCIPLE_SPEECH_STARTED'){
+    observedCue=next.cueIndex;source=event.source;
+  }else if(event.type==='PRINCIPLE_SPEECH_ENDED'){
+    observedCue=next.cueIndex;ended=true;source='observed-generated-'+event.evidence.kind+'-audio';
+  }else if(event.type==='SPEECH_CUE_OBSERVED'){
     // Authored media cannot skip the approved generated-name seam.
     if(next.nameDecision==='provided'&&!next.nameAudioCompleted&&
       next.track===VISITOR_NAME_SLOT.track&&next.cueIndex>=VISITOR_NAME_SLOT.beforeCueIndex)return p;
