@@ -4,7 +4,7 @@
 // can advance the presentation without a real audio playback observation.
 import {OPENING_TRACKS,VISITOR_NAME_SLOT,openingTrackForPhase,visibleOpeningSegment}
   from './opening-script.mjs';
-import {initialPresentationAuthority,reconcileOpeningPresentation} from './presentation-authority.mjs?v=20261225-observed-subject-1';
+import {initialPresentationAuthority,reconcileOpeningPresentation} from './presentation-authority.mjs?v=20261225-live-authority-1';
 
 // Four physical A2 structural influences are derived from actual observed
 // Heart sound energy, not an independent animation timer or page phase guess.

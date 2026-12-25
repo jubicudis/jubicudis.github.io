@@ -1,4 +1,4 @@
-import {createOpeningStore,nameChoiceReady} from './opening-state.mjs?v=20261225-observed-subject-1';
+import {createOpeningStore,nameChoiceReady} from './opening-state.mjs?v=20261225-live-authority-1';
 import {VISITOR_NAME_SLOT} from './opening-script.mjs?v=20261108-name-slot-21';
 import {createVioletVoiceEngine} from './violet-voice.mjs?v=20261115-source-errors-30';
 import {resolveVioletOpeningAudio,validateHeartTimeline,cueAtObservedPosition,
@@ -14,7 +14,7 @@ import {createBrowserPiperAdapter,piperVoiceForLocale}
 import {OPENING_TRACKS,VISITOR_NAME_SLOT as NAME_SLOT}
   from './opening-script.mjs?v=20261108-name-slot-21';
 
-import {establishedOpeningCaption} from './presentation-authority.mjs?v=20261225-observed-subject-1';
+import {establishedOpeningCaption} from './presentation-authority.mjs?v=20261225-live-authority-1';
 
 const stage=document.getElementById('environment');
 const activate=document.getElementById('violet-activate');

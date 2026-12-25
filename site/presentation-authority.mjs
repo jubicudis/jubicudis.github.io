@@ -1,5 +1,5 @@
-// One immutable presentation authority. The opening reducer owns this value;
-// the standalone adapter is retained for the established capability API.
+// One immutable presentation authority, owned exclusively by the live opening reducer.
+// Qualification belongs to observed runtime events, not a separate controller or test harness.
 // Subject identity, requested output and observed output are distinct.
 import {VISITOR_NAME_SLOT} from './opening-script.mjs';
 export const PUBLIC_PRODUCT_BOUNDS=Object.freeze(['native-tnos','workbench','mcp-server']);
@@ -7,7 +7,7 @@ const immutable=value=>Object.freeze(value);
 const emptyEvidence=()=>immutable({audio:null,visual:null});
 export const initialPresentationAuthority=immutable({
   subject:null,request:null,evidence:emptyEvidence(),established:null,
-  checkpoints:immutable([]),generation:0
+  generation:0
 });
 function admit(state,{id,product,sourceRef,description,owner}){
   if(typeof id!=='string'||!id.trim()||
@@ -66,37 +66,6 @@ function suspend(state,status='interrupted'){
   return state.request?.status==='requested'
     ?immutable({...state,request:immutable({...state.request,status})}):state;
 }
-function interrupt(state,reason){
-  if(!state.subject||typeof reason!=='string'||!reason.trim())
-    throw new TypeError('Interruption must retain an admitted subject and real reason');
-  const checkpoint=immutable({subject:state.subject,request:state.request,evidence:state.evidence,
-    established:state.established,reason,generation:state.generation});
-  return {checkpoint,state:immutable({...suspend(state),checkpoints:immutable([...state.checkpoints,checkpoint])})};
-}
-function resume(state,checkpoint){
-  if(!checkpoint||state.checkpoints.at(-1)!==checkpoint)
-    throw new Error('No matching uninterrupted presentation checkpoint');
-  return immutable({...state,subject:checkpoint.subject,
-    request:checkpoint.request?.status==='requested'
-      ?immutable({...checkpoint.request,status:'interrupted'}):checkpoint.request,
-    evidence:checkpoint.evidence,established:checkpoint.established,
-    checkpoints:immutable(state.checkpoints.slice(0,-1)),
-    generation:Math.max(state.generation,checkpoint.generation)});
-}
-export function createPresentationAuthority(){
-  let state=initialPresentationAuthority;
-  const snapshot=()=>immutable({subject:state.subject,request:state.request,evidence:state.evidence,
-    established:state.established,checkpointDepth:state.checkpoints.length,generation:state.generation});
-  return immutable({
-    admitSubject(subject){state=admit(state,subject);return state.subject;},
-    requestOutput(output){state=request(state,output);return state.request;},
-    observe(observation){const next=observe(state,observation);if(next===state)return null;
-      state=next;return immutable({token:observation.token,qualified:state.request.status==='qualified',evidence:state.evidence});},
-    interrupt({reason}){const result=interrupt(state,reason);state=result.state;return result.checkpoint;},
-    resume(checkpoint){state=resume(state,checkpoint);return snapshot();},snapshot
-  });
-}
-
 // The existing approved Revision 2, not a new chapter sequence. Paragraphs
 // which refer to the same subject retain one identity across their cues.
 const subject=(id,description,product=null)=>immutable({
